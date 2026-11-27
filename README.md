@@ -16,7 +16,7 @@ permissions:
 
 Setting a node's keys starts nothing. A node whose keys are bound and which is not on
 the list is started by its own machine when that is ready. A node that has been on the
-list and left it is started by its owner or a delegate: `restart` below.
+list and left it is started by its owner or a delegate: `start` below.
 
 | Command | What it does |
 |---|---|
@@ -24,11 +24,10 @@ list and left it is started by its owner or a delegate: `restart` below.
 | `delegate-link` | makes the link a provider gives an owner, whose wallet gives the key the bind permission from it |
 | `view` | reports where each outpoint stands for a delegate key: not named, unbound, pending or bound, and what the key may do there |
 | `bind` | binds nodes' keys from their links, with a version 7 keys transaction a bind delegate's key signs |
-| `restart` | starts nodes that have left the list, with a version 7 start any delegate's key signs |
-| `start`, `batch`, `build` | a version 6 delegated start, one node or many, for a node with no keys set |
+| `start` | starts nodes that are off the list, with a start any delegate's key signs: version 7 for a node with keys set, and version 6 for one with none until the identity enforcement height |
 | `derive-pubkey`, `check-delegates`, `find-start-tx`, `test-connection` | helpers |
 
-`delegate-link`, `view`, `bind` and `restart` print one JSON document on standard
+`delegate-link`, `view`, `bind` and `start` print one JSON document on standard
 output and their errors on standard error, so a program can call them. The same
 operations are a library: `flux_node_signer.signer` (`delegate_link`, `view`, `bind`,
 `start`) over the formats in `flux_node_signer.identity`.
@@ -111,21 +110,16 @@ The chain is a fluxd reached over JSON-RPC: `FLUX_RPC_HOST`, `FLUX_RPC_PORT`,
    ```
 
    ```bash
-   flux-node-signer restart nodes.json --key-file delegate.key.age [--dry-run]
+   flux-node-signer start nodes.json --key-file delegate.key.age [--dry-run]
    ```
 
    The start carries no keys. `node_key` is the node key the node's keys were set
    with (the `nodekey` of the link they were bound from); for keys in force the tool
-   checks it against the proof on record. An outpoint with no keys set is refused:
-   bind them first.
+   checks it against the proof on record. A node with no keys set is started by a
+   version 6 start until the identity enforcement height, and from it not at all:
+   bind its keys first.
 
 A multisig collateral is named by its `redeem_script` in place of `collateral_pubkey`.
-
-## Version 6 delegated starts
-
-`start`, `batch` and `build` make the version 6 start a delegate signs, which the chain
-takes for a node with no keys set until the identity enforcement height. The sections
-below describe them.
 
 ## Installation
 
@@ -174,184 +168,42 @@ flux-node-signer --help
 
 ## Quick Start
 
-### 1. Test RPC Connection
-
 ```bash
 flux-node-signer test-connection --rpc-user <username> --rpc-password <password>
+flux-node-signer start nodes.json --key-file delegate.key.age --dry-run
+flux-node-signer start nodes.json --key-file delegate.key.age
 ```
 
-### 2. Start a Single Fluxnode
-
-```bash
-flux-node-signer start <collateral_txhash> \
-  --fluxnode-privkey <fluxnode_wif> \
-  --delegate-key <delegate_wif> \
-  --rpc-user <username> \
-  --rpc-password <password>
-```
-
-**Example:**
-
-```bash
-flux-node-signer start \
-  1075db55d416d3ca199f55b6084e2115b9345e16c5cf302fc80e9d5fbf5d48d \
-  --fluxnode-privkey KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn \
-  --delegate-key L3MnxQhwxBvKiJ5TKxHgCdeWPRzkYSdXqXT3qYjG8aE9XfC7vZqQ \
-  --rpc-user myuser \
-  --rpc-password mypassword
-```
-
-### 3. Dry Run (Build but Don't Send)
-
-```bash
-flux-node-signer start <args> --dry-run
-```
-
-### 4. Decode Transaction
-
-```bash
-flux-node-signer start <args> --decode --dry-run
-```
-
-### 5. Batch Start Multiple Fluxnodes
-
-Create a YAML file with your fluxnodes:
-
-```yaml
-# collaterals.yaml
-fluxnodes:
-  # Minimal example (collateral_index defaults to 0)
-  - label: "node-1"
-    collateral_txhash: "1075db55d416d3ca199f55b6084e2115b9345e16c5cf302fc80e9d5fbf5d48d0"
-    delegate_key: "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn"
-    fluxnode_pubkey: "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
-
-  # Using fluxnode_privkey (pubkey will be derived)
-  - label: "node-2"
-    collateral_txhash: "2075db55d416d3ca199f55b6084e2115b9345e16c5cf302fc80e9d5fbf5d48d0"
-    collateral_index: 1
-    delegate_key: "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn"
-    fluxnode_privkey: "L3MnQhBwxvKiJ5TKxHgCdeWPRzkYSdXqXT3qYjG8aE9XfC7vZqQ"
-
-  # Using encrypted delegate key file
-  - label: "node-3"
-    collateral_txhash: "3075db55d416d3ca199f55b6084e2115b9345e16c5cf302fc80e9d5fbf5d48d0"
-    delegate_key_file: "delegate.key.age"
-    fluxnode_pubkey: "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
-```
-
-Then run:
-
-```bash
-# Using default API transport (no credentials needed)
-flux-node-signer batch collaterals.yaml
-
-# With encrypted key files (passphrase via stdin)
-echo "mypassphrase" | flux-node-signer batch collaterals.yaml
-
-# Or provide passphrase via option
-flux-node-signer batch --passphrase "mypassphrase" collaterals.yaml
-```
-
-See `examples/collaterals.example.yaml` for more detailed examples.
+`nodes.json` is the list of step 5 above. `--dry-run` builds and signs and sends
+nothing: each result carries the transaction's hex and id.
 
 ## CLI Commands
 
 ### `start`
 
-Start a single fluxnode.
-
 ```bash
-flux-node-signer start [OPTIONS] COLLATERAL_TXHASH
+flux-node-signer start [OPTIONS] INPUT_FILE
 ```
 
-**Required Options (one of each):**
-- `--collateral-pubkey`: P2PKH collateral public key (hex, e.g. Zelcore `t1...`), OR
-- `--collateral-redeemscript`: P2SH multisig collateral redeem script (hex, e.g. SSP `t3...`)
-- `--fluxnode-pubkey`: Fluxnode public key (hex), OR
-- `--fluxnode-privkey`: Fluxnode private key (WIF) - will derive pubkey
-- `--delegate-key`: Delegate private key (WIF), OR
-- `--delegate-key-file`: Path to delegate key file
+Starts each node of a JSON list that is off the list, signed by a delegate's key.
+Each entry has `outpoint` (`<txid>:<n>`), `node_key` (hex), and `collateral_pubkey`
+or, for a multisig collateral, `redeem_script`.
 
-**RPC Options:**
-- `--rpc-user`: RPC username (required)
-- `--rpc-password`: RPC password (required)
+The tool reads each outpoint from the chain and builds the start the chain takes for
+it:
 
-**Optional:**
-- `--index`, `-i`: Collateral output index (default: 0)
-- `--dry-run`, `-n`: Build transaction but don't send
-- `--decode`: Decode transaction before sending
-- `--host`: RPC host (default: 127.0.0.1)
-- `--port`: RPC port (default: 16124)
+| The chain shows for the outpoint | The start |
+|---|---|
+| keys in force or pending | version 7, with no keys in it |
+| no keys, below the identity enforcement height | version 6 |
+| no keys, from the enforcement height | none: bind the node's keys first |
+| the node is on the list | none: nothing to do |
 
-**P2SH / SSP collateral:**
+Options: `--key-file`/`-k` (required), `--passphrase`/`-p`, `--dry-run`, and the
+`--rpc-*` options. Each result carries the `outcome`, the transaction's `version`,
+`txid` and hex. The command exits 2 when any entry was refused.
 
-For a multisig collateral created through SSP (an address starting `t3...`), pass its
-redeem script instead of a pubkey. SSP shows the Redeem Script in the node's details.
-
-```bash
-flux-node-signer start <collateral_txhash> \
-  --collateral-redeemscript <redeem_script_hex> \
-  --fluxnode-privkey <fluxnode_wif> \
-  --delegate-key-file delegate.key.age
-```
-
-`batch` collaterals (via YAML) only support P2PKH (`--collateral-pubkey`) collateral.
-
-### `batch`
-
-Start multiple fluxnodes from a YAML file.
-
-```bash
-flux-node-signer batch [OPTIONS] YAML_FILE
-```
-
-**Options:**
-- `--dry-run`, `-n`: Build transactions but don't send
-- `--continue-on-error`: Continue if a transaction fails (default: true)
-- `--passphrase`, `-p`: Passphrase for encrypted key files (applies to all files in batch)
-- `--transport`, `-t`: Transport method: 'api' (default) or 'rpc'
-- `--host`: RPC host (only for --transport rpc, default: 127.0.0.1)
-- `--port`: RPC port (only for --transport rpc, default: 16124)
-- `--rpc-user`: RPC username (only for --transport rpc)
-- `--rpc-password`: RPC password (only for --transport rpc)
-
-**Encryption Support:**
-
-If your YAML file uses encrypted delegate key files (`.key.age`), provide the passphrase via:
-
-1. Command-line option:
-```bash
-flux-node-signer batch --passphrase "mypassphrase" collaterals.yaml
-```
-
-2. Stdin (for scripting):
-```bash
-echo "mypassphrase" | flux-node-signer batch collaterals.yaml
-```
-
-**Note:** The same passphrase is used for ALL encrypted key files in the batch. If your files use different passphrases, run multiple batch commands.
-
-### `build`
-
-Build transaction and output hex only (for scripting).
-
-```bash
-flux-node-signer build COLLATERAL_TXHASH [OPTIONS]
-```
-
-**Required Options (one of each):**
-- `--collateral-pubkey`: P2PKH collateral public key (hex), OR
-- `--collateral-redeemscript`: P2SH multisig collateral redeem script (hex)
-- `--fluxnode-pubkey`: Fluxnode public key (hex), OR
-- `--fluxnode-privkey`: Fluxnode private key (WIF) - will derive pubkey
-- `--delegate-key`: Delegate private key (WIF), OR
-- `--delegate-key-file`: Path to delegate key file
-
-**Optional:**
-- `--index`, `-i`: Collateral output index (default: 0)
-
-Outputs raw hex to stdout (no formatting).
+The chain is read and written through a fluxd's JSON-RPC.
 
 ### `derive-pubkey`
 
@@ -485,11 +337,11 @@ delegate_key="L..."  # Export from Zelcore or flux-cli
 # 4. Fluxnode privkey (generate new for each node)
 fluxnode_privkey="K..."  # Generate with flux-cli getnewaddress
 
-# 5. Build the transaction (pubkey will be derived automatically)
-flux-node-signer start \
-  $collateral_txhash \
-  --fluxnode-privkey $fluxnode_privkey \
-  --delegate-key $delegate_key \
+# 5. Build the start (the node key is the fluxnode key's public half)
+node_key=$(flux-node-signer derive-pubkey $fluxnode_privkey)
+echo "[{\"outpoint\": \"$collateral_txhash:0\", \"node_key\": \"$node_key\", \"collateral_pubkey\": \"<66 hex>\"}]" > nodes.json
+flux-node-signer start nodes.json \
+  --key-file delegate.key.age \
   --rpc-user $rpc_user \
   --rpc-password $rpc_password \
   --dry-run
@@ -522,14 +374,14 @@ grep rpcpassword ~/.flux/flux.conf
 
 **Pass via CLI:**
 ```bash
-flux-node-signer start <args> --rpc-user <user> --rpc-password <pass>
+flux-node-signer start nodes.json --key-file delegate.key.age --rpc-user <user> --rpc-password <pass>
 ```
 
 **Or use environment variables:**
 ```bash
 export FLUX_RPC_USERNAME=myuser
 export FLUX_RPC_PASSWORD=mypassword
-flux-node-signer start <args> --rpc-user $FLUX_RPC_USERNAME --rpc-password $FLUX_RPC_PASSWORD
+flux-node-signer start nodes.json --key-file delegate.key.age  # reads FLUX_RPC_USERNAME and FLUX_RPC_PASSWORD
 ```
 
 ## Transaction Format (version 6)
@@ -611,7 +463,7 @@ flux-node-signer/
 │   └── flux_node_signer/
 │       ├── __init__.py          # Package exports
 │       ├── __main__.py          # CLI: the version 6 commands and the helpers
-│       ├── delegate_cli.py      # CLI: delegate-link, view, bind, restart
+│       ├── delegate_cli.py      # CLI: delegate-link, view, bind, start
 │       ├── signer.py            # A delegate's work: view, bind, start, delegate link
 │       ├── identity.py          # Version 7 formats: links, delegates, transactions
 │       ├── chain.py             # What is read from the chain, and sending to it
@@ -633,7 +485,6 @@ flux-node-signer/
 ├── examples/
 │   ├── .env.example            # Environment config
 │   ├── config.example.toml     # TOML config
-│   └── collaterals.example.yaml # Batch file example
 ├── pyproject.toml              # Project config
 └── README.md                   # This file
 ```
@@ -730,7 +581,7 @@ grep rpcpassword ~/.flux/flux.conf
 
 Then use:
 ```bash
-flux-node-signer start <args> --rpc-user <user> --rpc-password <pass>
+flux-node-signer start nodes.json --key-file delegate.key.age --rpc-user <user> --rpc-password <pass>
 ```
 
 ### "TX decode failed"
@@ -740,10 +591,11 @@ This usually means:
 - Invalid public key format (must be compressed, 33 bytes)
 - Incorrect serialization
 
-Use `--decode --dry-run` to debug:
+Use `--dry-run` to see the transaction without sending it, and fluxd's
+`decoderawtransaction` to read it:
 
 ```bash
-flux-node-signer start <args> --decode --dry-run
+flux-node-signer start nodes.json --key-file delegate.key.age --dry-run
 ```
 
 ### "bad-txns-in-belowout"
@@ -791,7 +643,6 @@ Check:
 See the `examples/` directory for:
 - `.env.example` - Environment configuration
 - `config.example.toml` - TOML configuration
-- `collaterals.example.yaml` - Batch file format
 
 ## License
 

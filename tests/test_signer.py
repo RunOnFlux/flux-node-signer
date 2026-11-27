@@ -28,6 +28,7 @@ from flux_node_signer.signer import (
     start,
     view,
 )
+from flux_node_signer.transaction import FluxnodeStartTransaction
 
 NOW = 1795000000
 HEIGHT = 450
@@ -71,9 +72,15 @@ def link(
 
 
 class TableChain:
-    def __init__(self, *states: NodeState) -> None:
+    def __init__(self, *states: NodeState, enforced: bool = False) -> None:
         self.states = {s.outpoint: s for s in states}
+        self.enforced = enforced
         self.sent: list[bytes] = []
+        #: The ids of version 6 transactions, which leave the signature out.
+        self.version_6_ids: dict[bytes, str] = {}
+
+    async def identity_enforced(self) -> bool:
+        return self.enforced
 
     async def height(self) -> int:
         return HEIGHT
@@ -83,6 +90,8 @@ class TableChain:
 
     async def send(self, transaction: bytes) -> str:
         self.sent.append(transaction)
+        if transaction in self.version_6_ids:
+            return self.version_6_ids[transaction]
         return hashlib.sha256(hashlib.sha256(transaction).digest()).digest()[::-1].hex()
 
 
@@ -350,11 +359,37 @@ async def test_a_listed_node_is_not_started() -> None:
     assert done.outcome == "nothing to do: the node is on the list" and chain.sent == []
 
 
-async def test_an_outpoint_with_no_keys_is_not_started() -> None:
-    chain = TableChain(NodeState(OUTPOINT, delegates=MAY_START))
+async def test_a_node_with_no_keys_is_started_by_version_6_until_enforcement() -> None:
+    unbound = NodeState(OUTPOINT, delegates=MAY_START)
+    expected = FluxnodeStartTransaction(
+        collateral_txhash=OUTPOINT.txid,
+        collateral_index=OUTPOINT.n,
+        collateral_pubkey=COLLATERAL.pubkey,
+        fluxnode_pubkey=public("a node"),
+        sig_time=NOW,
+    )
+    expected.sign(STARTER)
+    chain = TableChain(unbound)
+    chain.version_6_ids[bytes.fromhex(expected.to_hex())] = expected.get_hash_hex()
     done = await start(chain, STARTER, OUTPOINT, public("a node"), COLLATERAL, now=NOW)
-    assert done.outcome == "refused: no keys are set for this outpoint; bind them first"
-    assert chain.sent == []
+    assert (done.outcome, done.version, done.sign_height) == ("sent", 6, None)
+    assert chain.sent == [bytes.fromhex(expected.to_hex())]
+    # a version 6 id leaves the signature out
+    assert done.txid == expected.get_hash_hex()
+
+    chain = TableChain(unbound, enforced=True)
+    done = await start(chain, STARTER, OUTPOINT, public("a node"), COLLATERAL, now=NOW)
+    assert done.outcome.startswith("refused: no keys are set for this outpoint")
+    assert "bind them first" in done.outcome and chain.sent == []
+
+
+async def test_a_node_with_keys_is_started_by_version_7_whatever_the_height() -> None:
+    for enforced in (False, True):
+        chain = TableChain(lapsed(MAY_START), enforced=enforced)
+        done = await start(
+            chain, STARTER, OUTPOINT, public("a node"), COLLATERAL, now=NOW
+        )
+        assert (done.outcome, done.version, done.sign_height) == ("sent", 7, HEIGHT)
 
 
 async def test_a_node_whose_keys_are_pending_can_be_started_for_its_machine() -> None:

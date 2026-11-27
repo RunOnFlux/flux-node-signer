@@ -9,7 +9,9 @@ link is handed to it.
 
 Binding starts nothing. A node whose keys are bound and which is not on the list is
 started by its own machine when that is ready; a node that has been on the list and
-left it is started by its owner or a delegate.
+left it is started by its owner or a delegate. A start is the version the chain takes
+for the node: version 7 once keys are set for it, and until the identity enforcement
+height version 6 for a node with none.
 """
 
 from __future__ import annotations
@@ -35,6 +37,7 @@ from .identity import (
     key_set_hash,
     txid,
 )
+from .transaction import FluxnodeStartTransaction
 
 
 class Standing(StrEnum):
@@ -86,11 +89,13 @@ class View:
 @dataclass(frozen=True)
 class Signed:
     """What bind or start did for one node. `txid` is the transaction's id once it is
-    built; `sent` says the network was given it. `basis` is a keys transaction's."""
+    built; `sent` says the network was given it. `version` is the transaction's, and
+    `basis` a keys transaction's."""
 
     outpoint: str
     identity_fingerprint: str
     outcome: str
+    version: int | None = None
     basis: str | None = None
     sign_height: int | None = None
     txid: str | None = None
@@ -230,16 +235,22 @@ async def bind(
         basis=basis,
         by_delegate=True,
     ).sign(delegate_privkey)
-    return await _built(chain, base, sign_height, transaction, send)
+    return await _built(chain, base, sign_height, transaction, txid(transaction), send)
 
 
 async def _built(
-    chain: Chain, base: Signed, sign_height: int, transaction: bytes, send: bool
+    chain: Chain,
+    base: Signed,
+    sign_height: int | None,
+    transaction: bytes,
+    transaction_id: str,
+    send: bool,
 ) -> Signed:
     built = replace(
         base,
+        version=transaction[0],
         sign_height=sign_height,
-        txid=txid(transaction),
+        txid=transaction_id,
         transaction=transaction.hex(),
     )
     if not send:
@@ -265,10 +276,11 @@ async def start(
     """Start a node that is off the list, by a start a delegate of the outpoint
     signs, whichever permission it has. The start carries no keys.
 
-    `node_key` is the node key the node's keys were set with: with an identity key in
-    force it is checked here against the proof on record, and the chain refuses any
-    other. An outpoint with no keys in force or pending is not started: its keys are
-    bound first.
+    With keys in force or pending for the outpoint the start is version 7, and
+    `node_key` is the node key those keys were set with: for keys in force it is
+    checked here against the proof on record, and the chain refuses any other. With no
+    keys set the start is version 6, under `node_key`, which the chain takes until the
+    identity enforcement height; from it the node's keys are bound first.
     """
     state = await chain.node_state(outpoint)
     held = state.identity_key or state.pending_identity_key
@@ -284,9 +296,33 @@ async def start(
         return replace(base, outcome="refused: the key is no delegate of this outpoint")
     if state.listed:
         return replace(base, outcome="nothing to do: the node is on the list")
+    sig_time = int(time.time()) if now is None else now
     if held is None:
-        return replace(
-            base, outcome="refused: no keys are set for this outpoint; bind them first"
+        if await chain.identity_enforced():
+            return replace(
+                base,
+                outcome="refused: no keys are set for this outpoint, and from the"
+                " enforcement height a node is started only once they are; bind them"
+                " first",
+            )
+        legacy = FluxnodeStartTransaction(
+            collateral_txhash=outpoint.txid,
+            collateral_index=outpoint.n,
+            collateral_pubkey=collateral.pubkey,
+            collateral_redeemscript=collateral.redeem_script,
+            fluxnode_pubkey=node_key,
+            sig_time=sig_time,
+        )
+        legacy.sign(delegate_privkey)
+        # A version 6 id leaves the signature out, and the transaction carries no
+        # height it was signed at.
+        return await _built(
+            chain,
+            base,
+            None,
+            bytes.fromhex(legacy.to_hex()),
+            legacy.get_hash_hex(),
+            send,
         )
     if state.identity_key is not None:
         if state.draw_key is None or state.identity_proof is None:
@@ -307,9 +343,9 @@ async def start(
         outpoint=outpoint,
         node_key=node_key,
         sign_height=sign_height,
-        sig_time=int(time.time()) if now is None else now,
+        sig_time=sig_time,
         collateral_pubkey=collateral.pubkey,
         redeem_script=collateral.redeem_script,
         by_delegate=True,
     ).sign(delegate_privkey)
-    return await _built(chain, base, sign_height, transaction, send)
+    return await _built(chain, base, sign_height, transaction, txid(transaction), send)

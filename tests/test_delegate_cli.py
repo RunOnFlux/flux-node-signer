@@ -53,3 +53,11 @@ def test_a_bad_outpoint_is_an_error_and_prints_no_document(tmp_path: Path) -> No
 def test_view_wants_the_delegate_key_one_way() -> None:
     result = CliRunner().invoke(app, ["view", OUTPOINT])
     assert result.exit_code == 1 and "one of them" in result.stderr
+
+
+def test_there_is_one_start_command() -> None:
+    result = CliRunner().invoke(app, ["--help"])
+    assert result.exit_code == 0
+    names = [line.split()[1] for line in result.stdout.splitlines() if "│ " in line]
+    assert names.count("start") == 1
+    assert not {"restart", "batch", "build"} & set(names)

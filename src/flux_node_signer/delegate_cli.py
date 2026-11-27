@@ -3,7 +3,7 @@
     delegate-link  the link by which a key asks an owner for the bind permission
     view           where outpoints stand for a delegate key, read from the chain
     bind           bind nodes' keys from their links, signed by a bind delegate's key
-    restart        start nodes that have left the list, signed by any delegate's key
+    start          start nodes that are off the list, signed by any delegate's key
 
 The chain is a fluxd reached over JSON-RPC, set by FLUX_RPC_HOST, FLUX_RPC_PORT,
 FLUX_RPC_USERNAME and FLUX_RPC_PASSWORD or the matching options.
@@ -210,8 +210,8 @@ def register(app: typer.Typer) -> None:
 
         _report(asyncio.run(_each(entries, one)))
 
-    @app.command("restart")
-    def restart_command(
+    @app.command("start")
+    def start_command(
         input_file: Path = typer.Argument(
             ...,
             help=(
@@ -229,8 +229,10 @@ def register(app: typer.Typer) -> None:
         rpc_user: str | None = RPC_USER,
         rpc_password: str | None = RPC_PASSWORD,
     ) -> None:
-        """Start each node that has left the list, by a start a delegate's key signs,
-        whichever permission it has. A start carries no keys."""
+        """Start each node that is off the list, by a start a delegate's key signs,
+        whichever permission it has. The start carries no keys, and is the version the
+        chain takes for the node: version 7 once keys are set for it, and version 6
+        for a node with none until the identity enforcement height."""
         try:
             entries = json.loads(input_file.read_text())
             if not isinstance(entries, list):

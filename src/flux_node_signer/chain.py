@@ -86,6 +86,11 @@ class Chain(Protocol):
 
     async def node_state(self, outpoint: Outpoint) -> NodeState: ...
 
+    async def identity_enforced(self) -> bool:
+        """Whether the next block is at or above the identity enforcement height, from
+        which a node with no keys set is not started."""
+        ...
+
     async def send(self, transaction: bytes) -> str:
         """Hand a signed transaction to the network; returns its id."""
         ...
@@ -116,6 +121,13 @@ class RpcChain:
             "listfluxnodedelegates", outpoint.txid, str(outpoint.n)
         )
         return node_state(outpoint, listed, identity, delegates)
+
+    async def identity_enforced(self) -> bool:
+        info = await self.rpc.call("getblockchaininfo")
+        enforced_at = int(
+            (info.get("identity_enforcement") or {}).get("enforcement_height") or 0
+        )
+        return enforced_at > 0 and int(info["blocks"]) + 1 >= enforced_at
 
     async def send(self, transaction: bytes) -> str:
         return await self.rpc.call("sendrawtransaction", transaction.hex())
