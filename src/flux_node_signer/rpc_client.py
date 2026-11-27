@@ -4,7 +4,7 @@ from typing import Any
 
 import aiohttp
 
-from .exceptions import ConfigError, RPCError
+from .exceptions import ConfigError, NotOffered, RPCError
 
 
 class FluxRPCClient:
@@ -84,6 +84,9 @@ class FluxRPCClient:
                 },
             ) as response,
         ):
+            # fluxd answers a method it does not have with 404.
+            if response.status == 404:
+                raise NotOffered(method)
             response.raise_for_status()
             result = await response.json()
 

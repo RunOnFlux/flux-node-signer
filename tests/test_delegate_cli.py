@@ -61,3 +61,20 @@ def test_there_is_one_start_command() -> None:
     names = [line.split()[1] for line in result.stdout.splitlines() if "│ " in line]
     assert names.count("start") == 1
     assert not {"restart", "batch", "build"} & set(names)
+
+
+def test_the_transport_is_the_api_or_a_fluxds_rpc() -> None:
+    result = CliRunner().invoke(app, ["view", OUTPOINT, "--help"])
+    assert "--transport" in result.stdout and "--api-url" in result.stdout
+    result = CliRunner().invoke(
+        app,
+        [
+            "view",
+            OUTPOINT,
+            "--delegate-key",
+            "02" + "11" * 32,
+            "--transport",
+            "carrier",
+        ],
+    )
+    assert result.exit_code == 1 and "api or rpc" in result.stderr

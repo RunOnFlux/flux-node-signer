@@ -34,8 +34,9 @@ operations are a library: `flux_node_signer.signer` (`delegate_link`, `view`, `b
 
 ## A provider's work, end to end
 
-The chain is a fluxd reached over JSON-RPC: `FLUX_RPC_HOST`, `FLUX_RPC_PORT`,
-`FLUX_RPC_USERNAME`, `FLUX_RPC_PASSWORD`, or the `--rpc-*` options.
+The chain is reached through the public Flux API, or with `--transport rpc` through a
+fluxd's JSON-RPC: `FLUX_RPC_HOST`, `FLUX_RPC_PORT`, `FLUX_RPC_USERNAME`,
+`FLUX_RPC_PASSWORD`, or the `--rpc-*` options.
 
 1. **Make the delegate key**, once:
 
@@ -203,7 +204,15 @@ Options: `--key-file`/`-k` (required), `--passphrase`/`-p`, `--dry-run`, and the
 `--rpc-*` options. Each result carries the `outcome`, the transaction's `version`,
 `txid` and hex. The command exits 2 when any entry was refused.
 
-The chain is read and written through a fluxd's JSON-RPC.
+The chain is reached through the public Flux API by default (`--transport api`,
+`--api-url`), or through a fluxd's JSON-RPC (`--transport rpc` and the `--rpc-*`
+options). `view`, `bind` and `delegate-link` take the same options.
+
+A node's keys and delegates are read with `getidentitykey` and
+`listfluxnodedelegates`. Where the chain reached offers neither (a fluxd from before
+node identity, or an API that does not pass them through), `start` takes the node to
+have no keys set and builds the version 6 start without checking the delegate, and the
+chain judges it; `bind` and `view` say that they need a chain that answers.
 
 ### `derive-pubkey`
 

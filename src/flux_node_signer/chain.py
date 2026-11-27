@@ -10,7 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from .exceptions import ValidationError
+from .api_client import FluxAPIClient
+from .exceptions import NotOffered, ValidationError
 from .identity import Delegate, Outpoint, Permission
 from .rpc_client import FluxRPCClient
 
@@ -43,6 +44,11 @@ class NodeState:
     pending_identity_key: bytes | None = None
     pending_since: int = 0
     delegates: list[Delegate] = field(default_factory=list)
+    #: Whether the chain reached answers for the outpoint's keys and for its delegates.
+    #: A daemon from before node identity, and an API that does not pass the calls
+    #: through, answer for neither.
+    identity_known: bool = True
+    delegates_known: bool = True
 
     def permission_of(self, key: bytes) -> Permission | None:
         return next((d.permission for d in self.delegates if d.key == key), None)
@@ -51,11 +57,14 @@ class NodeState:
 def node_state(
     outpoint: Outpoint,
     listed: dict[str, Any] | None,
-    identity: dict[str, Any],
-    delegates: dict[str, Any],
+    identity: dict[str, Any] | None,
+    delegates: dict[str, Any] | None,
 ) -> NodeState:
     """Put together fluxd's answers for one outpoint: its row of listfluxnodes (None
-    when it is not listed), getidentitykey and listfluxnodedelegates."""
+    when it is not listed), getidentitykey and listfluxnodedelegates (each None when
+    the chain reached does not offer the call)."""
+    identity_known, delegates_known = identity is not None, delegates is not None
+    identity, delegates = identity or {}, delegates or {}
     keys = delegates.get("delegate_keys") or []
     permissions = delegates.get("permissions") or ["start"] * len(keys)
     if len(permissions) != len(keys) or any(p not in _PERMISSIONS for p in permissions):
@@ -78,6 +87,8 @@ def node_state(
             Delegate(bytes.fromhex(k), _PERMISSIONS[p])
             for k, p in zip(keys, permissions, strict=True)
         ],
+        identity_known=identity_known,
+        delegates_known=delegates_known,
     )
 
 
@@ -96,6 +107,32 @@ class Chain(Protocol):
         ...
 
 
+def _row_of(rows: list[dict[str, Any]], outpoint: Outpoint) -> dict[str, Any] | None:
+    return next(
+        (
+            row
+            for row in rows
+            if row.get("txhash") == outpoint.txid
+            and int(row.get("outidx", -1)) == outpoint.n
+        ),
+        None,
+    )
+
+
+def _enforced(info: dict[str, Any]) -> bool:
+    enforced_at = int(
+        (info.get("identity_enforcement") or {}).get("enforcement_height") or 0
+    )
+    return enforced_at > 0 and int(info["blocks"]) + 1 >= enforced_at
+
+
+async def _or_not_offered(call: Any) -> dict[str, Any] | None:
+    try:
+        return await call
+    except NotOffered:
+        return None
+
+
 class RpcChain:
     """A fluxd reached over its JSON-RPC."""
 
@@ -107,27 +144,44 @@ class RpcChain:
 
     async def node_state(self, outpoint: Outpoint) -> NodeState:
         rows = await self.rpc.call("listfluxnodes", outpoint.txid)
-        listed = next(
-            (
-                row
-                for row in rows
-                if row.get("txhash") == outpoint.txid
-                and int(row.get("outidx", -1)) == outpoint.n
-            ),
-            None,
+        identity = await _or_not_offered(
+            self.rpc.call("getidentitykey", outpoint.txid, outpoint.n)
         )
-        identity = await self.rpc.call("getidentitykey", outpoint.txid, outpoint.n)
-        delegates = await self.rpc.call(
-            "listfluxnodedelegates", outpoint.txid, str(outpoint.n)
+        delegates = await _or_not_offered(
+            self.rpc.call("listfluxnodedelegates", outpoint.txid, str(outpoint.n))
         )
-        return node_state(outpoint, listed, identity, delegates)
+        return node_state(outpoint, _row_of(rows, outpoint), identity, delegates)
 
     async def identity_enforced(self) -> bool:
-        info = await self.rpc.call("getblockchaininfo")
-        enforced_at = int(
-            (info.get("identity_enforcement") or {}).get("enforcement_height") or 0
-        )
-        return enforced_at > 0 and int(info["blocks"]) + 1 >= enforced_at
+        return _enforced(await self.rpc.call("getblockchaininfo"))
 
     async def send(self, transaction: bytes) -> str:
         return await self.rpc.call("sendrawtransaction", transaction.hex())
+
+
+class ApiChain:
+    """The network reached through a FluxOS API, which passes daemon calls through:
+    `/daemon/getidentitykey/<txid>/<n>` and `/daemon/listfluxnodedelegates/<txid>/<n>`
+    where it offers them."""
+
+    def __init__(self, api: FluxAPIClient) -> None:
+        self.api = api
+
+    async def height(self) -> int:
+        return int(await self.api.daemon("getblockcount"))
+
+    async def node_state(self, outpoint: Outpoint) -> NodeState:
+        rows = await self.api.list_fluxnodes(outpoint.txid)
+        identity = await _or_not_offered(
+            self.api.daemon("getidentitykey", outpoint.txid, outpoint.n)
+        )
+        delegates = await _or_not_offered(
+            self.api.daemon("listfluxnodedelegates", outpoint.txid, outpoint.n)
+        )
+        return node_state(outpoint, _row_of(rows or [], outpoint), identity, delegates)
+
+    async def identity_enforced(self) -> bool:
+        return _enforced(await self.api.get_blockchain_info())
+
+    async def send(self, transaction: bytes) -> str:
+        return await self.api.send_raw_transaction(transaction.hex())

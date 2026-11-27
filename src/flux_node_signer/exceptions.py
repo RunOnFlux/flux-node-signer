@@ -28,6 +28,14 @@ class RPCError(FluxDelegateStarterError):
         super().__init__(f"RPC Error {self.code}: {self.message}")
 
 
+class NotOffered(FluxDelegateStarterError):
+    """The daemon or API reached has no such call."""
+
+    def __init__(self, call: str):
+        self.call = call
+        super().__init__(f"the chain reached does not offer {call}")
+
+
 class ConfigError(FluxDelegateStarterError):
     """Error in configuration."""
 

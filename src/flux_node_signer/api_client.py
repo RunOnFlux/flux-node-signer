@@ -9,7 +9,7 @@ from typing import Any
 import aiohttp
 import certifi
 
-from .exceptions import RPCError
+from .exceptions import NotOffered, RPCError
 
 
 class FluxAPIClient:
@@ -152,6 +152,33 @@ class FluxAPIClient:
             return result["data"]
 
         return str(result)
+
+    async def daemon(self, call: str, *path: str | int) -> Any:
+        """GET /daemon/<call>/<path...>: a daemon call the API passes through.
+
+        Raises:
+            NotOffered: the API has no such route
+            RPCError: the call failed
+        """
+        url = "/".join([self.base_url, "daemon", call, *map(str, path)])
+        timeout = aiohttp.ClientTimeout(total=self.timeout)
+        try:
+            async with (
+                aiohttp.ClientSession(timeout=timeout) as session,
+                session.get(url, ssl=self.ssl_context) as response,
+            ):
+                if response.status == 404:
+                    raise NotOffered(call)
+                response.raise_for_status()
+                result = await response.json()
+        except (TimeoutError, aiohttp.ClientError) as e:
+            raise RPCError({"message": f"{call}: {e}", "code": -1}) from e
+        if isinstance(result, dict) and result.get("status") == "error":
+            message = (result.get("data") or {}).get("message", "Unknown error")
+            raise RPCError({"message": f"{call}: {message}", "code": -1})
+        if isinstance(result, dict) and result.get("status") == "success":
+            return result.get("data")
+        return result
 
     async def get_blockchain_info(self) -> dict:
         """

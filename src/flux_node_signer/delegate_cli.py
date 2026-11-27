@@ -5,7 +5,8 @@
     bind           bind nodes' keys from their links, signed by a bind delegate's key
     start          start nodes that are off the list, signed by any delegate's key
 
-The chain is a fluxd reached over JSON-RPC, set by FLUX_RPC_HOST, FLUX_RPC_PORT,
+The chain is reached through the public Flux API (--transport api, the default) or a
+fluxd's JSON-RPC (--transport rpc), set by FLUX_RPC_HOST, FLUX_RPC_PORT,
 FLUX_RPC_USERNAME and FLUX_RPC_PASSWORD or the matching options.
 """
 
@@ -20,7 +21,8 @@ from typing import Any, NoReturn
 
 import typer
 
-from .chain import RpcChain
+from .api_client import FluxAPIClient
+from .chain import ApiChain, Chain, RpcChain
 from .config import settings
 from .crypto import decode_wif, privkey_to_pubkey
 from .exceptions import FluxDelegateStarterError, ValidationError
@@ -34,6 +36,14 @@ KEY_FILE = typer.Option(
 )
 PASSPHRASE = typer.Option(
     None, "--passphrase", "-p", help="The key file's passphrase (asked for when absent)"
+)
+TRANSPORT = typer.Option(
+    "api", "--transport", help="How the chain is reached: api (the Flux API) or rpc"
+)
+API_URL = typer.Option(
+    FluxAPIClient.DEFAULT_BASE_URL,
+    "--api-url",
+    help="The Flux API, for --transport api",
 )
 RPC_HOST = typer.Option(None, "--rpc-host", help="fluxd's RPC host")
 RPC_PORT = typer.Option(None, "--rpc-port", help="fluxd's RPC port")
@@ -57,8 +67,17 @@ def _delegate_privkey(key_file: Path, passphrase: str | None) -> bytes:
 
 
 def _chain(
-    host: str | None, port: int | None, user: str | None, password: str | None
-) -> RpcChain:
+    transport: str,
+    api_url: str,
+    host: str | None,
+    port: int | None,
+    user: str | None,
+    password: str | None,
+) -> Chain:
+    if transport == "api":
+        return ApiChain(FluxAPIClient(base_url=api_url))
+    if transport != "rpc":
+        raise ValidationError("--transport is api or rpc")
     return RpcChain(
         FluxRPCClient(
             host=host or settings.rpc_host,
@@ -137,6 +156,8 @@ def register(app: typer.Typer) -> None:
             None, "--key-file", "-k", help="The delegate key's file, in its place"
         ),
         passphrase: str | None = PASSPHRASE,
+        transport: str = TRANSPORT,
+        api_url: str = API_URL,
         rpc_host: str | None = RPC_HOST,
         rpc_port: int | None = RPC_PORT,
         rpc_user: str | None = RPC_USER,
@@ -153,7 +174,9 @@ def register(app: typer.Typer) -> None:
                 )
             else:
                 public = bytes.fromhex(delegate_key or "")
-            chain = _chain(rpc_host, rpc_port, rpc_user, rpc_password)
+            chain = _chain(
+                transport, api_url, rpc_host, rpc_port, rpc_user, rpc_password
+            )
             views = asyncio.run(
                 view(chain, public, [Outpoint.parse(o) for o in outpoints])
             )
@@ -180,6 +203,8 @@ def register(app: typer.Typer) -> None:
             "--allow-replace",
             help="Bind a link that replaces the machine now running a node",
         ),
+        transport: str = TRANSPORT,
+        api_url: str = API_URL,
         rpc_host: str | None = RPC_HOST,
         rpc_port: int | None = RPC_PORT,
         rpc_user: str | None = RPC_USER,
@@ -193,7 +218,9 @@ def register(app: typer.Typer) -> None:
             if not isinstance(entries, list):
                 raise ValidationError("the input is a JSON list")
             privkey = _delegate_privkey(key_file, passphrase)
-            chain = _chain(rpc_host, rpc_port, rpc_user, rpc_password)
+            chain = _chain(
+                transport, api_url, rpc_host, rpc_port, rpc_user, rpc_password
+            )
         except (FluxDelegateStarterError, ValueError, OSError) as e:
             _fail(str(e))
 
@@ -224,6 +251,8 @@ def register(app: typer.Typer) -> None:
         dry_run: bool = typer.Option(
             False, "--dry-run", help="Build and sign, send nothing"
         ),
+        transport: str = TRANSPORT,
+        api_url: str = API_URL,
         rpc_host: str | None = RPC_HOST,
         rpc_port: int | None = RPC_PORT,
         rpc_user: str | None = RPC_USER,
@@ -238,7 +267,9 @@ def register(app: typer.Typer) -> None:
             if not isinstance(entries, list):
                 raise ValidationError("the input is a JSON list")
             privkey = _delegate_privkey(key_file, passphrase)
-            chain = _chain(rpc_host, rpc_port, rpc_user, rpc_password)
+            chain = _chain(
+                transport, api_url, rpc_host, rpc_port, rpc_user, rpc_password
+            )
         except (FluxDelegateStarterError, ValueError, OSError) as e:
             _fail(str(e))
 

@@ -112,6 +112,15 @@ def delegate_link(delegate_privkey: bytes, outpoints: list[Outpoint]) -> Delegat
     return DelegateLink.make(delegate_privkey, outpoints)
 
 
+def _answers_for_identity(state: NodeState) -> None:
+    """Binding and viewing read an outpoint's keys and delegates from the chain."""
+    if not (state.identity_known and state.delegates_known):
+        raise ValidationError(
+            "the chain reached does not answer for node keys and delegates"
+            " (getidentitykey, listfluxnodedelegates): reach a fluxd that does"
+        )
+
+
 def standing(state: NodeState, delegate_key: bytes) -> Standing:
     if state.permission_of(delegate_key) is None:
         return Standing.NOT_NAMED
@@ -129,6 +138,7 @@ async def view(
     views = []
     for outpoint in outpoints:
         state = await chain.node_state(outpoint)
+        _answers_for_identity(state)
         permission = state.permission_of(delegate_key)
         views.append(
             View(
@@ -196,6 +206,7 @@ async def bind(
         return replace(base, outcome="refused: the link's proof does not verify")
     delegate_key = privkey_to_pubkey(delegate_privkey, compressed=True)
     state = await chain.node_state(link.outpoint)
+    _answers_for_identity(state)
     if state.permission_of(delegate_key) != Permission.BIND:
         return replace(
             base, outcome="refused: the key has no bind permission for this outpoint"
@@ -281,6 +292,11 @@ async def start(
     checked here against the proof on record, and the chain refuses any other. With no
     keys set the start is version 6, under `node_key`, which the chain takes until the
     identity enforcement height; from it the node's keys are bound first.
+
+    A chain that does not answer for an outpoint's keys or delegates (a daemon from
+    before node identity, or an API that passes neither call through) is taken to
+    have none set: the start is version 6, built without those checks, and the chain
+    judges it.
     """
     state = await chain.node_state(outpoint)
     held = state.identity_key or state.pending_identity_key
@@ -289,16 +305,14 @@ async def start(
         identity_fingerprint=fingerprint(held) if held else "",
         outcome="",
     )
-    if (
-        state.permission_of(privkey_to_pubkey(delegate_privkey, compressed=True))
-        is None
-    ):
+    signer = privkey_to_pubkey(delegate_privkey, compressed=True)
+    if state.delegates_known and state.permission_of(signer) is None:
         return replace(base, outcome="refused: the key is no delegate of this outpoint")
     if state.listed:
         return replace(base, outcome="nothing to do: the node is on the list")
     sig_time = int(time.time()) if now is None else now
     if held is None:
-        if await chain.identity_enforced():
+        if state.identity_known and await chain.identity_enforced():
             return replace(
                 base,
                 outcome="refused: no keys are set for this outpoint, and from the"

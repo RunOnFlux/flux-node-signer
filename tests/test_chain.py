@@ -1,0 +1,154 @@
+"""The two ways the chain is reached, against a daemon and an API that answer from a
+table, with the node identity calls and without them."""
+
+import hashlib
+
+import pytest
+
+from flux_node_signer.chain import ApiChain, RpcChain
+from flux_node_signer.exceptions import NotOffered, ValidationError
+from flux_node_signer.identity import Outpoint, Permission
+from flux_node_signer.signer import Collateral, bind, start, view
+from flux_node_signer.transaction import FluxnodeStartTransaction
+
+from .test_signer import BINDER, COLLATERAL, NOW, STARTER, link, public
+
+OUTPOINT = Outpoint(hashlib.sha256(b"signer outpoint").hexdigest(), 3)
+ROW = {"txhash": OUTPOINT.txid, "outidx": str(OUTPOINT.n), "ip": "25.209.0.10:16127"}
+IDENTITY = {
+    "identity_pubkey": public("a identity").hex(),
+    "draw_pubkey": public("a draw").hex(),
+    "identity_proof": link("a").proof.hex(),
+    "in_force_since": 431,
+}
+DELEGATES = {
+    "delegate_keys": [public("signer start delegate").hex()],
+    "permissions": ["start"],
+}
+
+
+class Daemon:
+    """fluxd's answers. One from before node identity has no getidentitykey and, here,
+    no listfluxnodedelegates."""
+
+    def __init__(self, *, identity_calls: bool, listed: bool = False) -> None:
+        self.identity_calls = identity_calls
+        self.listed = listed
+        self.sent: list[str] = []
+        self.asked: list[str] = []
+
+    def answer(self, call: str) -> object:
+        self.asked.append(call)
+        if call in ("getidentitykey", "listfluxnodedelegates"):
+            if not self.identity_calls:
+                raise NotOffered(call)
+            return IDENTITY if call == "getidentitykey" else DELEGATES
+        if call in ("listfluxnodes", "viewdeterministicfluxnodelist"):
+            return [ROW] if self.listed else []
+        if call == "getblockcount":
+            return 450
+        if call == "getblockchaininfo":
+            info: dict = {"blocks": 450}
+            if self.identity_calls:
+                info["identity_enforcement"] = {"enforcement_height": 0}
+            return info
+        raise AssertionError(call)
+
+
+class Rpc:
+    def __init__(self, daemon: Daemon) -> None:
+        self.daemon = daemon
+
+    async def call(self, method: str, *params: object) -> object:
+        if method == "sendrawtransaction":
+            self.daemon.sent.append(str(params[0]))
+            return "sent"
+        return self.daemon.answer(method)
+
+
+class Api:
+    """The API passes the daemon's calls through."""
+
+    def __init__(self, daemon: Daemon) -> None:
+        self._daemon = daemon
+
+    async def daemon(self, call: str, *_path: object) -> object:
+        return self._daemon.answer(call)
+
+    async def list_fluxnodes(self, _filter: str | None = None) -> object:
+        return self._daemon.answer("viewdeterministicfluxnodelist")
+
+    async def get_blockchain_info(self) -> object:
+        return self._daemon.answer("getblockchaininfo")
+
+    async def send_raw_transaction(self, hex_string: str) -> str:
+        self._daemon.sent.append(hex_string)
+        return "sent"
+
+
+def chains(daemon: Daemon) -> list:
+    return [RpcChain(Rpc(daemon)), ApiChain(Api(daemon))]  # type: ignore[arg-type]
+
+
+async def test_either_transport_reads_one_state_where_the_calls_are_offered() -> None:
+    for chain in chains(Daemon(identity_calls=True, listed=True)):
+        state = await chain.node_state(OUTPOINT)
+        assert state.identity_known and state.delegates_known
+        assert (state.listed, state.address) == (True, "25.209.0.10:16127")
+        assert (
+            state.identity_key == public("a identity") and state.in_force_since == 431
+        )
+        assert state.permission_of(public("signer start delegate")) == Permission.START
+        assert await chain.height() == 450
+        assert not await chain.identity_enforced()
+
+
+async def test_a_chain_without_the_calls_says_it_does_not_know() -> None:
+    for chain in chains(Daemon(identity_calls=False)):
+        state = await chain.node_state(OUTPOINT)
+        assert (state.identity_known, state.delegates_known) == (False, False)
+        assert state.identity_key is None and state.delegates == []
+        assert not await chain.identity_enforced()
+
+
+async def test_start_over_a_chain_without_the_calls_is_version_6_and_unchecked() -> (
+    None
+):
+    expected = FluxnodeStartTransaction(
+        collateral_txhash=OUTPOINT.txid,
+        collateral_index=OUTPOINT.n,
+        collateral_pubkey=COLLATERAL.pubkey,
+        fluxnode_pubkey=public("a node"),
+        sig_time=NOW,
+    )
+    expected.sign(STARTER)
+    for transport in (RpcChain, ApiChain):
+        daemon = Daemon(identity_calls=False)
+        chain = transport((Rpc if transport is RpcChain else Api)(daemon))  # type: ignore[arg-type]
+        done = await start(
+            chain, STARTER, OUTPOINT, public("a node"), COLLATERAL, send=False, now=NOW
+        )
+        # nothing says whether the key is a delegate: the chain is left to judge
+        assert (done.outcome, done.version) == ("built", 6)
+        assert done.transaction == expected.to_hex()
+
+
+async def test_start_over_either_transport_is_version_7_once_keys_are_set() -> None:
+    for chain in chains(Daemon(identity_calls=True)):
+        done = await start(
+            chain, STARTER, OUTPOINT, public("a node"), COLLATERAL, send=False, now=NOW
+        )
+        assert (done.outcome, done.version, done.sign_height) == ("built", 7, 450)
+        # a key that is no delegate is refused before anything is signed
+        done = await start(
+            chain, BINDER, OUTPOINT, public("a node"), COLLATERAL, send=False, now=NOW
+        )
+        assert done.outcome == "refused: the key is no delegate of this outpoint"
+
+
+async def test_bind_and_view_need_a_chain_that_answers_for_keys() -> None:
+    for chain in chains(Daemon(identity_calls=False)):
+        with pytest.raises(ValidationError, match="getidentitykey"):
+            await bind(chain, BINDER, link("b"), Collateral(pubkey=COLLATERAL.pubkey))
+        with pytest.raises(ValidationError, match="listfluxnodedelegates"):
+            await view(chain, public("signer bind delegate"), [OUTPOINT])
