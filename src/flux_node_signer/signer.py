@@ -1,10 +1,15 @@
 """What a delegate's tool does for the nodes it is named for.
 
-An owner names a key for an outpoint as a delegate: a manager key, which may set the
-node's keys, or a restart key, which may only start the node with the keys it has.
-This module makes the link by which a manager asks to be named, reports from the chain
-where each outpoint stands, binds a node's keys from the node's link, and starts a
-node that has left the list. It reaches no node: a link is handed to it.
+An owner names a key for an outpoint as a delegate with one of two permissions:
+start, which may start the node when it has left the list, or bind, which may set the
+node's keys as well. This module makes the link by which a key asks for the bind
+permission, reports from the chain where each outpoint stands, binds a node's keys
+from the node's link, and starts a node that has left the list. It reaches no node: a
+link is handed to it.
+
+Binding starts nothing. A node whose keys are bound and which is not on the list is
+started by its own machine when that is ready; a node that has been on the list and
+left it is started by its owner or a delegate.
 """
 
 from __future__ import annotations
@@ -19,10 +24,11 @@ from .exceptions import ValidationError
 from .identity import (
     LABEL_PROOF,
     Basis,
-    ManagerLink,
+    DelegateLink,
+    KeysV7,
     NodeLink,
     Outpoint,
-    Role,
+    Permission,
     StartV7,
     fingerprint,
     identity_digest,
@@ -32,13 +38,14 @@ from .identity import (
 
 
 class Standing(StrEnum):
-    """Where an outpoint stands for a manager."""
+    """Where an outpoint stands for a delegate key."""
 
-    #: The manager key is not a delegate of the outpoint with the manager role.
+    #: The key is not a delegate of the outpoint.
     NOT_NAMED = "not-named"
-    #: Named, and the outpoint has never had an identity key.
+    #: Named, and the outpoint has no identity key in force or pending.
     UNBOUND = "unbound"
-    #: A start has set keys that the node's machine has not confirmed with yet.
+    #: A keys transaction has set keys that the node's machine has not confirmed with
+    #: yet.
     PENDING = "pending"
     #: An identity key is in force.
     BOUND = "bound"
@@ -46,7 +53,7 @@ class Standing(StrEnum):
 
 @dataclass(frozen=True)
 class Collateral:
-    """What a start names for the collateral: its public key, or for a multisig
+    """What a transaction names for the collateral: its public key, or for a multisig
     collateral its redeem script."""
 
     pubkey: bytes | None = None
@@ -63,7 +70,7 @@ class Collateral:
 class View:
     outpoint: str
     standing: Standing
-    role: str | None
+    permission: str | None
     listed: bool
     address: str | None
     identity_key: str | None
@@ -77,9 +84,9 @@ class View:
 
 
 @dataclass(frozen=True)
-class Binding:
-    """What bind did for one link. `txid` is the start's id once it is built;
-    `sent` says the network was given it."""
+class Signed:
+    """What bind or start did for one node. `txid` is the transaction's id once it is
+    built; `sent` says the network was given it. `basis` is a keys transaction's."""
 
     outpoint: str
     identity_fingerprint: str
@@ -94,14 +101,14 @@ class Binding:
         return asdict(self)
 
 
-def manager_link(manager_privkey: bytes, outpoints: list[Outpoint]) -> ManagerLink:
-    """The link a manager gives one owner: the manager key and that owner's
-    outpoints."""
-    return ManagerLink.make(manager_privkey, outpoints)
+def delegate_link(delegate_privkey: bytes, outpoints: list[Outpoint]) -> DelegateLink:
+    """The link a provider gives one owner: its delegate key and that owner's
+    outpoints, for the owner's wallet to give the key the bind permission."""
+    return DelegateLink.make(delegate_privkey, outpoints)
 
 
-def standing(state: NodeState, manager_key: bytes) -> Standing:
-    if state.role_of(manager_key) != Role.MANAGER:
+def standing(state: NodeState, delegate_key: bytes) -> Standing:
+    if state.permission_of(delegate_key) is None:
         return Standing.NOT_NAMED
     if state.pending_identity_key is not None:
         return Standing.PENDING
@@ -111,18 +118,18 @@ def standing(state: NodeState, manager_key: bytes) -> Standing:
 
 
 async def view(
-    chain: Chain, manager_key: bytes, outpoints: list[Outpoint]
+    chain: Chain, delegate_key: bytes, outpoints: list[Outpoint]
 ) -> list[View]:
-    """Where each outpoint stands for the manager key, read from the chain."""
+    """Where each outpoint stands for the delegate key, read from the chain."""
     views = []
     for outpoint in outpoints:
         state = await chain.node_state(outpoint)
-        role = state.role_of(manager_key)
+        permission = state.permission_of(delegate_key)
         views.append(
             View(
                 outpoint=str(outpoint),
-                standing=standing(state, manager_key),
-                role=role.name.lower() if role is not None else None,
+                standing=standing(state, delegate_key),
+                permission=permission.name.lower() if permission is not None else None,
                 listed=state.listed,
                 address=state.address,
                 identity_key=state.identity_key.hex() if state.identity_key else None,
@@ -142,8 +149,8 @@ async def view(
 
 
 def choose_basis(link: NodeLink, state: NodeState) -> Basis:
-    """The basis a start that sets the link's keys states. The chain refuses a false
-    one.
+    """The basis a keys transaction that sets the link's keys states. The chain
+    refuses a false one.
 
     New: the outpoint is not listed and has never had an identity key. Vouched: the
     link's vouch is by the key the chain shows for the node, its identity key in force
@@ -160,40 +167,45 @@ def choose_basis(link: NodeLink, state: NodeState) -> Basis:
 
 async def bind(
     chain: Chain,
-    manager_privkey: bytes,
+    delegate_privkey: bytes,
     link: NodeLink,
     collateral: Collateral,
     *,
     send: bool = True,
     allow_replace: bool = False,
     now: int | None = None,
-) -> Binding:
-    """Bind the link's keys to its outpoint with a start the manager key signs.
+) -> Signed:
+    """Bind the link's keys to its outpoint with a keys transaction the delegate key
+    signs. It starts nothing: a node that is not on the list is started by its own
+    machine once the keys are bound.
 
-    Nothing is signed for a link whose proof fails, for an outpoint the manager key is
-    not named for, or for keys the chain already has in force or pending. A start that
-    would replace the machine running a node is built only with `allow_replace`.
+    Nothing is signed for a link whose proof fails, for an outpoint the key has no
+    bind permission for, or for keys the chain already has in force or pending. A
+    keys transaction that would replace the machine running a node is built only with
+    `allow_replace`.
     """
-    base = Binding(
+    base = Signed(
         outpoint=str(link.outpoint), identity_fingerprint=link.fingerprint(), outcome=""
     )
     if not link.proof_verifies():
         return replace(base, outcome="refused: the link's proof does not verify")
-    manager_key = privkey_to_pubkey(manager_privkey, compressed=True)
+    delegate_key = privkey_to_pubkey(delegate_privkey, compressed=True)
     state = await chain.node_state(link.outpoint)
-    if state.role_of(manager_key) != Role.MANAGER:
+    if state.permission_of(delegate_key) != Permission.BIND:
         return replace(
-            base, outcome="refused: the manager key is not named for this outpoint"
+            base, outcome="refused: the key has no bind permission for this outpoint"
         )
     if state.identity_key == link.identity_key:
         return replace(
             base,
             outcome="nothing to do: these keys are in force"
-            + ("" if state.listed else "; restart starts the node with them"),
+            + ("" if state.listed else "; start puts the node back in the start list"),
         )
     if state.pending_identity_key == link.identity_key:
         return replace(
-            base, outcome="nothing to do: these keys are pending the node's confirm"
+            base,
+            outcome="nothing to do: these keys are pending, and the node's machine"
+            " starts and confirms with them",
         )
 
     basis = choose_basis(link, state)
@@ -208,9 +220,8 @@ async def bind(
             ),
         )
     sign_height = await chain.height()
-    transaction = StartV7(
+    transaction = KeysV7(
         outpoint=link.outpoint,
-        node_key=link.node_key,
         sign_height=sign_height,
         sig_time=int(time.time()) if now is None else now,
         collateral_pubkey=collateral.pubkey,
@@ -218,13 +229,13 @@ async def bind(
         link=link,
         basis=basis,
         by_delegate=True,
-    ).sign(manager_privkey)
+    ).sign(delegate_privkey)
     return await _built(chain, base, sign_height, transaction, send)
 
 
 async def _built(
-    chain: Chain, base: Binding, sign_height: int, transaction: bytes, send: bool
-) -> Binding:
+    chain: Chain, base: Signed, sign_height: int, transaction: bytes, send: bool
+) -> Signed:
     built = replace(
         base,
         sign_height=sign_height,
@@ -241,7 +252,7 @@ async def _built(
     return replace(built, outcome="sent", sent=True)
 
 
-async def restart(
+async def start(
     chain: Chain,
     delegate_privkey: bytes,
     outpoint: Outpoint,
@@ -250,41 +261,47 @@ async def restart(
     *,
     send: bool = True,
     now: int | None = None,
-) -> Binding:
-    """Start a node that is off the list, with the keys it has, by a start a delegate
-    of the outpoint signs: a restart key or a manager key.
+) -> Signed:
+    """Start a node that is off the list, by a start a delegate of the outpoint
+    signs, whichever permission it has. The start carries no keys.
 
-    With an identity key in force the start carries the keys in force and the proof
-    on record, and `node_key` is the node key that proof covers. An outpoint that has
-    never had an identity key is started with `node_key` and no keys, which the chain
-    takes until it requires every start to carry them.
+    `node_key` is the node key the node's keys were set with: with an identity key in
+    force it is checked here against the proof on record, and the chain refuses any
+    other. An outpoint with no keys in force or pending is not started: its keys are
+    bound first.
     """
     state = await chain.node_state(outpoint)
-    held = state.identity_key
-    base = Binding(
+    held = state.identity_key or state.pending_identity_key
+    base = Signed(
         outpoint=str(outpoint),
         identity_fingerprint=fingerprint(held) if held else "",
         outcome="",
     )
-    if state.role_of(privkey_to_pubkey(delegate_privkey, compressed=True)) is None:
+    if (
+        state.permission_of(privkey_to_pubkey(delegate_privkey, compressed=True))
+        is None
+    ):
         return replace(base, outcome="refused: the key is no delegate of this outpoint")
     if state.listed:
         return replace(base, outcome="nothing to do: the node is on the list")
-    link = None
-    if held is not None:
+    if held is None:
+        return replace(
+            base, outcome="refused: no keys are set for this outpoint; bind them first"
+        )
+    if state.identity_key is not None:
         if state.draw_key is None or state.identity_proof is None:
             return replace(
                 base, outcome="refused: the chain gave no proof for the keys in force"
             )
         digest = identity_digest(
-            LABEL_PROOF, key_set_hash(outpoint, held, state.draw_key, node_key)
+            LABEL_PROOF,
+            key_set_hash(outpoint, state.identity_key, state.draw_key, node_key),
         )
-        if not verify_bare(digest, state.identity_proof, held):
+        if not verify_bare(digest, state.identity_proof, state.identity_key):
             return replace(
                 base,
                 outcome="refused: that is not the node key of the node's keys in force",
             )
-        link = NodeLink(outpoint, held, state.identity_proof, state.draw_key, node_key)
     sign_height = await chain.height()
     transaction = StartV7(
         outpoint=outpoint,
@@ -293,10 +310,6 @@ async def restart(
         sig_time=int(time.time()) if now is None else now,
         collateral_pubkey=collateral.pubkey,
         redeem_script=collateral.redeem_script,
-        link=link,
-        basis=Basis.IN_FORCE,
         by_delegate=True,
     ).sign(delegate_privkey)
-    return await _built(
-        chain, replace(base, basis="in-force"), sign_height, transaction, send
-    )
+    return await _built(chain, base, sign_height, transaction, send)

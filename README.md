@@ -6,52 +6,57 @@ reaches no node: what it needs from a node is handed to it.
 
 ## What it does
 
-An owner names a key for a node (an outpoint) as a delegate, with one of two roles:
+An owner names a key for a node (an outpoint) as a delegate, with one of two
+permissions:
 
-| Role | May |
+| Permission | May |
 |---|---|
-| restart key | start the node again with the keys it has |
-| manager key | that, and set the node's keys |
+| start | start the node when it has left the list |
+| bind | that, and set the node's keys |
+
+Setting a node's keys starts nothing. A node whose keys are bound and which is not on
+the list is started by its own machine when that is ready. A node that has been on the
+list and left it is started by its owner or a delegate: `restart` below.
 
 | Command | What it does |
 |---|---|
 | `generate-delegate-key` | makes a key and writes it encrypted (age, by passphrase) |
-| `manager-link` | makes the link a manager gives an owner, who names the key from it in their wallet |
-| `view` | reports where each outpoint stands for a manager key: not named, unbound, pending or bound |
-| `bind` | binds nodes' keys from their links, with a version 7 start the manager key signs |
-| `restart` | starts nodes that have left the list, with the keys they have (version 7) |
-| `start`, `batch`, `build` | a version 6 delegated start, one node or many |
+| `delegate-link` | makes the link a provider gives an owner, whose wallet gives the key the bind permission from it |
+| `view` | reports where each outpoint stands for a delegate key: not named, unbound, pending or bound, and what the key may do there |
+| `bind` | binds nodes' keys from their links, with a version 7 keys transaction a bind delegate's key signs |
+| `restart` | starts nodes that have left the list, with a version 7 start any delegate's key signs |
+| `start`, `batch`, `build` | a version 6 delegated start, one node or many, for a node with no keys set |
 | `derive-pubkey`, `check-delegates`, `find-start-tx`, `test-connection` | helpers |
 
-`manager-link`, `view`, `bind` and `restart` print one JSON document on standard output
-and their errors on standard error, so a program can call them. The same operations
-are a library: `flux_node_signer.signer` (`manager_link`, `view`, `bind`, `restart`)
-over the formats in `flux_node_signer.identity`.
+`delegate-link`, `view`, `bind` and `restart` print one JSON document on standard
+output and their errors on standard error, so a program can call them. The same
+operations are a library: `flux_node_signer.signer` (`delegate_link`, `view`, `bind`,
+`start`) over the formats in `flux_node_signer.identity`.
 
-## A manager's work, end to end
+## A provider's work, end to end
 
 The chain is a fluxd reached over JSON-RPC: `FLUX_RPC_HOST`, `FLUX_RPC_PORT`,
 `FLUX_RPC_USERNAME`, `FLUX_RPC_PASSWORD`, or the `--rpc-*` options.
 
-1. **Make the manager key**, once:
+1. **Make the delegate key**, once:
 
    ```bash
-   flux-node-signer generate-delegate-key --name manager
+   flux-node-signer generate-delegate-key --name delegate
    ```
 
-2. **Give each owner a manager link** for their nodes. The owner's wallet reads it,
-   shows the key's fingerprint, and names the key for those outpoints. The owner
-   compares the fingerprint with the one you show them.
+2. **Give each owner a delegate link** for their nodes. The owner's wallet reads it,
+   shows the key's fingerprint, and gives the key the bind permission for those
+   outpoints. The owner compares the fingerprint with the one you show them.
 
    ```bash
-   flux-node-signer manager-link --key-file manager.key.age <txid>:<n> [<txid>:<n> ...]
+   flux-node-signer delegate-link --key-file delegate.key.age <txid>:<n> [<txid>:<n> ...]
    ```
 
    ```json
    {
-    "line": "FLUXMGR1 <managerkey> <proof> <txid>:<n>",
-    "managerkey": "<66 hex>",
-    "fingerprint": "0a2e 0718 47fb b0e6 32c5 afa1 617f 273e",
+    "line": "FLUXBND1 <delegatekey> <proof> <txid>:<n>",
+    "delegatekey": "<66 hex>",
+    "fingerprint": "9c34 af45 edef 87cd e432 209c 54cd 5d05",
     "proof": "<128 hex>",
     "outpoints": ["<txid>:<n>"]
    }
@@ -60,11 +65,12 @@ The chain is a fluxd reached over JSON-RPC: `FLUX_RPC_HOST`, `FLUX_RPC_PORT`,
 3. **See which outpoints name the key**, and the state of each node's keys:
 
    ```bash
-   flux-node-signer view --manager-key <66 hex> <txid>:<n> [<txid>:<n> ...]
+   flux-node-signer view --delegate-key <66 hex> <txid>:<n> [<txid>:<n> ...]
    ```
 
-   Each entry's `standing` is `not-named`, `unbound`, `pending` (a start has set keys
-   the node's machine has not confirmed with yet) or `bound`.
+   Each entry's `standing` is `not-named`, `unbound`, `pending` (a keys transaction
+   has set keys the node's machine has not confirmed with yet) or `bound`, and its
+   `permission` is `start`, `bind` or null.
 
 4. **Bind each node's keys.** A node's link is the line fluxd gives in
    `getfluxnodestatus` (`identity_link_text`, or by field in `identity_link`). The
@@ -81,36 +87,44 @@ The chain is a fluxd reached over JSON-RPC: `FLUX_RPC_HOST`, `FLUX_RPC_PORT`,
    ```
 
    ```bash
-   flux-node-signer bind nodes.json --key-file manager.key.age [--dry-run]
+   flux-node-signer bind nodes.json --key-file delegate.key.age [--dry-run]
    ```
 
    For each entry the tool checks the link's proof, reads the outpoint's state, and
    states the basis the chain will hold it to: `new` (the outpoint is off the list
    and has never had keys), `vouched` (the link is vouched by the key the chain shows
    for the node) or `replaces` (another machine takes the node over). It signs
-   nothing for a link whose proof fails, for an outpoint the key is not a manager of,
-   or for keys the chain already has. A `replaces` binding is refused unless
-   `--allow-replace` is given. Each result carries the `outcome`, the `basis`, the
-   start's `txid` and its hex. The command exits 2 when any entry was refused.
+   nothing for a link whose proof fails, for an outpoint the key has no bind
+   permission for, or for keys the chain already has. A `replaces` binding is refused
+   unless `--allow-replace` is given. Each result carries the `outcome`, the `basis`,
+   the keys transaction's `txid` and its hex. The command exits 2 when any entry was
+   refused.
 
-5. **Restart a node that has left the list**, by a restart key or a manager key:
+   Nothing more is sent for a new node: its machine starts it and confirms with the
+   keys. The chain takes a signed transaction for 100 blocks from the height it was
+   signed at, so one that is not mined in that time is built again.
+
+5. **Start a node that has left the list**, by any delegate's key:
 
    ```json
    [{"outpoint": "<txid>:<n>", "node_key": "<hex>", "collateral_pubkey": "<66 hex>"}]
    ```
 
    ```bash
-   flux-node-signer restart nodes.json --key-file restart.key.age [--dry-run]
+   flux-node-signer restart nodes.json --key-file delegate.key.age [--dry-run]
    ```
 
-   The start carries the node's keys in force and the proof they were set with;
-   `node_key` is the node key that proof covers.
+   The start carries no keys. `node_key` is the node key the node's keys were set
+   with (the `nodekey` of the link they were bound from); for keys in force the tool
+   checks it against the proof on record. An outpoint with no keys set is refused:
+   bind them first.
 
 A multisig collateral is named by its `redeem_script` in place of `collateral_pubkey`.
 
 ## Version 6 delegated starts
 
-`start`, `batch` and `build` make the version 6 start a delegate signs. The sections
+`start`, `batch` and `build` make the version 6 start a delegate signs, which the chain
+takes for a node with no keys set until the identity enforcement height. The sections
 below describe them.
 
 ## Installation
@@ -520,7 +534,7 @@ flux-node-signer start <args> --rpc-user $FLUX_RPC_USERNAME --rpc-password $FLUX
 
 ## Transaction Format (version 6)
 
-The version 7 start and delegate transactions, a node's link and the manager link are
+The version 7 keys, start and delegate transactions, a node's link and the delegate link are
 built in `flux_node_signer.identity`.
 
 ### Structure
@@ -597,8 +611,8 @@ flux-node-signer/
 │   └── flux_node_signer/
 │       ├── __init__.py          # Package exports
 │       ├── __main__.py          # CLI: the version 6 commands and the helpers
-│       ├── manager_cli.py       # CLI: manager-link, view, bind, restart
-│       ├── signer.py            # A delegate's work: view, bind, restart, manager link
+│       ├── delegate_cli.py      # CLI: delegate-link, view, bind, restart
+│       ├── signer.py            # A delegate's work: view, bind, start, delegate link
 │       ├── identity.py          # Version 7 formats: links, delegates, transactions
 │       ├── chain.py             # What is read from the chain, and sending to it
 │       ├── transaction.py       # Version 6 start transaction
@@ -611,8 +625,8 @@ flux-node-signer/
 │       └── exceptions.py        # Custom exceptions
 ├── tests/
 │   ├── test_identity.py        # Version 7 formats against the specification's vectors
-│   ├── test_signer.py          # Bindings and restarts against a table of chain states
-│   ├── test_manager_cli.py     # The JSON commands
+│   ├── test_signer.py          # Bindings and starts against a table of chain states
+│   ├── test_delegate_cli.py    # The JSON commands
 │   ├── test_transaction.py     # Version 6 transaction tests
 │   ├── test_crypto.py          # Crypto tests
 │   └── test_rpc_client.py      # RPC tests
@@ -626,7 +640,7 @@ flux-node-signer/
 
 ## Library Usage
 
-Binding nodes' keys as a manager:
+Binding nodes' keys as a bind delegate:
 
 ```python
 import asyncio
@@ -641,7 +655,7 @@ from flux_node_signer.signer import Collateral, bind
 
 
 async def main():
-    manager_key, _ = decode_wif(DelegateKeyManager.load_key(Path("manager.key.age")))
+    delegate_key, _ = decode_wif(DelegateKeyManager.load_key(Path("delegate.key.age")))
     chain = RpcChain(
         FluxRPCClient(host="127.0.0.1", port=16124, username="user", password="pass")
     )
@@ -649,14 +663,14 @@ async def main():
     link = NodeLink.parse("FLUXID1 <txid>:<n> <identitykey> <proof> <drawkey> <nodekey>")
     collateral = Collateral(pubkey=bytes.fromhex("<the collateral's public key>"))
 
-    done = await bind(chain, manager_key, link, collateral, send=False)
+    done = await bind(chain, delegate_key, link, collateral, send=False)
     print(done.json())  # outcome, basis, txid and the signed transaction
 
 
 asyncio.run(main())
 ```
 
-`view`, `restart` and `manager_link` are in the same module and return the documents
+`view`, `start` and `delegate_link` are in the same module and return the documents
 the commands print.
 
 A version 6 delegated start:

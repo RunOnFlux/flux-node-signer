@@ -1,4 +1,4 @@
-"""A manager's bindings, against a chain that answers from a table."""
+"""A delegate's bindings and starts, against a chain that answers from a table."""
 
 import hashlib
 from dataclasses import replace
@@ -10,9 +10,10 @@ from flux_node_signer.identity import (
     LABEL_VOUCH,
     Basis,
     Delegate,
+    KeysV7,
     NodeLink,
     Outpoint,
-    Role,
+    Permission,
     StartV7,
     identity_digest,
     key_set_hash,
@@ -22,9 +23,9 @@ from flux_node_signer.signer import (
     Standing,
     bind,
     choose_basis,
-    manager_link,
-    restart,
+    delegate_link,
     standing,
+    start,
     view,
 )
 
@@ -42,9 +43,11 @@ def public(seed: str) -> bytes:
 
 
 OUTPOINT = Outpoint(hashlib.sha256(b"signer outpoint").hexdigest(), 3)
-MANAGER = secret("signer manager")
+BINDER = secret("signer bind delegate")
+STARTER = secret("signer start delegate")
 COLLATERAL = Collateral(pubkey=public("signer collateral"))
-MANAGED = [Delegate(public("signer manager"), Role.MANAGER)]
+MAY_BIND = [Delegate(public("signer bind delegate"), Permission.BIND)]
+MAY_START = [Delegate(public("signer start delegate"), Permission.START)]
 
 
 def link(
@@ -107,69 +110,71 @@ def test_the_basis_is_what_the_chain_shows_for_the_outpoint() -> None:
     assert choose_basis(link("b"), lapsed) == Basis.REPLACES
 
 
-async def test_a_manager_binds_a_new_node() -> None:
-    chain = TableChain(NodeState(OUTPOINT, delegates=MANAGED))
-    done = await bind(chain, MANAGER, link("a"), COLLATERAL, now=NOW)
+async def test_a_bind_delegate_binds_a_new_node_and_starts_nothing() -> None:
+    chain = TableChain(NodeState(OUTPOINT, delegates=MAY_BIND))
+    done = await bind(chain, BINDER, link("a"), COLLATERAL, now=NOW)
     assert (done.outcome, done.sent, done.basis, done.sign_height) == (
         "sent",
         True,
         "new",
         HEIGHT,
     )
-    expected = StartV7(
+    expected = KeysV7(
         OUTPOINT,
-        public("a node"),
         HEIGHT,
         NOW,
         collateral_pubkey=COLLATERAL.pubkey,
         link=link("a"),
         basis=Basis.NEW,
         by_delegate=True,
-    ).sign(MANAGER)
+    ).sign(BINDER)
+    # one transaction, and it is the keys transaction: no start follows it
     assert chain.sent == [expected] and done.transaction == expected.hex()
 
 
 async def test_a_binding_can_be_built_without_being_sent() -> None:
-    chain = TableChain(NodeState(OUTPOINT, delegates=MANAGED))
-    done = await bind(chain, MANAGER, link("a"), COLLATERAL, send=False, now=NOW)
-    assert (
-        (done.outcome, done.sent) == ("built", False)
-        and done.transaction
-        and not chain.sent
-    )
+    chain = TableChain(NodeState(OUTPOINT, delegates=MAY_BIND))
+    done = await bind(chain, BINDER, link("a"), COLLATERAL, send=False, now=NOW)
+    assert (done.outcome, done.sent) == ("built", False)
+    assert chain.sent == [] and done.transaction and done.txid
 
 
-async def test_nothing_is_signed_for_a_bad_link_or_an_outpoint_not_named() -> None:
+async def test_nothing_is_signed_for_a_bad_link_or_without_the_bind_permission() -> (
+    None
+):
     good = link("a")
-    forged = NodeLink(
-        good.outpoint, good.identity_key, good.proof, public("x draw"), good.node_key
-    )
-    chain = TableChain(NodeState(OUTPOINT, delegates=MANAGED))
-    assert (await bind(chain, MANAGER, forged, COLLATERAL)).outcome.startswith(
-        "refused: the link's proof"
-    )
+    forged = replace(good, draw_key=public("b draw"))
+    chain = TableChain(NodeState(OUTPOINT, delegates=MAY_BIND))
+    done = await bind(chain, BINDER, forged, COLLATERAL, now=NOW)
+    assert done.outcome == "refused: the link's proof does not verify"
 
-    restart_only = [Delegate(public("signer manager"), Role.RESTART)]
-    for delegates in (
-        [],
-        restart_only,
-        [Delegate(public("other manager"), Role.MANAGER)],
-    ):
+    # a key that is no delegate, and one that may only start
+    for delegates, key in ((MAY_START, BINDER), (MAY_START, STARTER), ([], BINDER)):
         chain = TableChain(NodeState(OUTPOINT, delegates=delegates))
-        done = await bind(chain, MANAGER, good, COLLATERAL)
-        assert done.outcome == "refused: the manager key is not named for this outpoint"
-        assert not chain.sent and done.transaction is None
+        done = await bind(chain, key, good, COLLATERAL, now=NOW)
+        assert (
+            done.outcome == "refused: the key has no bind permission for this outpoint"
+        )
+        assert chain.sent == [] and done.transaction is None
 
 
 async def test_keys_the_chain_already_has_are_left_alone() -> None:
-    in_force = NodeState(OUTPOINT, delegates=MANAGED, identity_key=public("a identity"))
-    pending = NodeState(
-        OUTPOINT, delegates=MANAGED, pending_identity_key=public("a identity")
+    in_force = NodeState(
+        OUTPOINT, listed=True, delegates=MAY_BIND, identity_key=public("a identity")
     )
-    for state in (in_force, pending):
-        chain = TableChain(state)
-        done = await bind(chain, MANAGER, link("a"), COLLATERAL)
-        assert done.outcome.startswith("nothing to do") and not chain.sent
+    done = await bind(TableChain(in_force), BINDER, link("a"), COLLATERAL, now=NOW)
+    assert done.outcome == "nothing to do: these keys are in force"
+    lapsed = replace(in_force, listed=False)
+    done = await bind(TableChain(lapsed), BINDER, link("a"), COLLATERAL, now=NOW)
+    assert done.outcome == (
+        "nothing to do: these keys are in force; start puts the node back in the start"
+        " list"
+    )
+    pending = NodeState(
+        OUTPOINT, delegates=MAY_BIND, pending_identity_key=public("a identity")
+    )
+    done = await bind(TableChain(pending), BINDER, link("a"), COLLATERAL, now=NOW)
+    assert done.outcome.startswith("nothing to do: these keys are pending")
 
 
 async def test_replacing_a_running_machine_is_refused_unless_asked_for() -> None:
@@ -178,40 +183,38 @@ async def test_replacing_a_running_machine_is_refused_unless_asked_for() -> None
         listed=True,
         address="25.209.0.10:16127",
         node_key=public("a node"),
-        delegates=MANAGED,
+        delegates=MAY_BIND,
+        identity_key=public("a identity"),
     )
     chain = TableChain(running)
-    refused = await bind(chain, MANAGER, link("b"), COLLATERAL, now=NOW)
-    assert refused.outcome.startswith(
-        "refused: this would replace the machine now running the node at 25.209.0.10"
-    )
-    assert refused.basis == "replaces" and not chain.sent
-    done = await bind(
-        chain, MANAGER, link("b"), COLLATERAL, allow_replace=True, now=NOW
-    )
+    done = await bind(chain, BINDER, link("b"), COLLATERAL, now=NOW)
+    assert done.outcome.startswith("refused: this would replace the machine")
+    assert "25.209.0.10:16127" in done.outcome and done.basis == "replaces"
+    assert chain.sent == []
+
+    done = await bind(chain, BINDER, link("b"), COLLATERAL, allow_replace=True, now=NOW)
     assert (done.outcome, done.basis) == ("sent", "replaces")
-    # the running machine's own link is vouched and needs no such leave
-    vouched = await bind(
-        chain, MANAGER, link("a", vouched_by="a node"), COLLATERAL, now=NOW
-    )
-    assert (vouched.outcome, vouched.basis) == ("sent", "vouched")
+    # the same machine's renewed keys need no such word
+    renewed = link("b", vouched_by="a identity")
+    done = await bind(TableChain(running), BINDER, renewed, COLLATERAL, now=NOW)
+    assert (done.outcome, done.basis) == ("sent", "vouched")
 
 
 async def test_a_multisig_collateral_is_named_by_its_redeem_script() -> None:
-    script = (
-        bytes.fromhex("5221")
-        + public("cosigner one")
-        + bytes.fromhex("21")
-        + public("cosigner two")
-        + bytes.fromhex("52ae")
-    )
-    chain = TableChain(NodeState(OUTPOINT, delegates=MANAGED))
-    done = await bind(
-        chain, MANAGER, link("a"), Collateral(redeem_script=script), now=NOW
-    )
-    assert done.outcome == "sent" and script.hex() in (done.transaction or "")
-    # P2SH and the identity and delegates bits
-    assert chain.sent[0][5:9] == (0x0302).to_bytes(4, "little")
+    script = bytes.fromhex("5221") + public("one") + bytes.fromhex("21") + public("two")
+    collateral = Collateral(redeem_script=script + bytes.fromhex("52ae"))
+    chain = TableChain(NodeState(OUTPOINT, delegates=MAY_BIND))
+    done = await bind(chain, BINDER, link("a"), collateral, now=NOW)
+    expected = KeysV7(
+        OUTPOINT,
+        HEIGHT,
+        NOW,
+        redeem_script=collateral.redeem_script,
+        link=link("a"),
+        basis=Basis.NEW,
+        by_delegate=True,
+    ).sign(BINDER)
+    assert done.outcome == "sent" and chain.sent == [expected]
 
 
 async def test_the_view_says_where_each_outpoint_stands() -> None:
@@ -220,31 +223,31 @@ async def test_the_view_says_where_each_outpoint_stands() -> None:
         OUTPOINT,
         listed=True,
         address="25.209.0.10:16127",
-        delegates=MANAGED,
+        delegates=MAY_BIND + MAY_START,
         identity_key=public("a identity"),
         in_force_since=431,
     )
     chain = TableChain(bound)
-    first, second = await view(chain, public("signer manager"), [OUTPOINT, other])
-    assert (first.standing, first.role, first.in_force_since) == (
+    binder = public("signer bind delegate")
+    first, second = await view(chain, binder, [OUTPOINT, other])
+    assert (first.standing, first.permission, first.in_force_since) == (
         Standing.BOUND,
-        "manager",
+        "bind",
         431,
     )
     assert first.identity_fingerprint == link("a").fingerprint()
-    assert (second.standing, second.role, second.listed) == (
+    assert (second.standing, second.permission, second.listed) == (
         Standing.NOT_NAMED,
         None,
         False,
     )
-    assert (
-        standing(NodeState(OUTPOINT, delegates=MANAGED), public("signer manager"))
-        == Standing.UNBOUND
-    )
+    (as_starter,) = await view(chain, public("signer start delegate"), [OUTPOINT])
+    assert (as_starter.standing, as_starter.permission) == (Standing.BOUND, "start")
+    assert standing(NodeState(OUTPOINT, delegates=MAY_BIND), binder) == Standing.UNBOUND
     pending = NodeState(
-        OUTPOINT, delegates=MANAGED, pending_identity_key=public("b identity")
+        OUTPOINT, delegates=MAY_BIND, pending_identity_key=public("b identity")
     )
-    assert standing(pending, public("signer manager")) == Standing.PENDING
+    assert standing(pending, binder) == Standing.PENDING
     assert first.json()["standing"] == "bound"
 
 
@@ -264,8 +267,8 @@ def test_the_chains_answers_become_one_state() -> None:
         },
         {
             "has_delegates": True,
-            "delegate_keys": [public("signer manager").hex(), public("r").hex()],
-            "roles": ["manager", "restart"],
+            "delegate_keys": [public("signer bind delegate").hex(), public("s").hex()],
+            "permissions": ["bind", "start"],
         },
     )
     assert (
@@ -279,8 +282,8 @@ def test_the_chains_answers_become_one_state() -> None:
         440,
     )
     assert (
-        state.role_of(public("signer manager")) == Role.MANAGER
-        and state.role_of(public("r")) == Role.RESTART
+        state.permission_of(public("signer bind delegate")) == Permission.BIND
+        and state.permission_of(public("s")) == Permission.START
     )
     empty = node_state(
         OUTPOINT,
@@ -289,88 +292,76 @@ def test_the_chains_answers_become_one_state() -> None:
         {"has_delegates": False},
     )
     assert empty == NodeState(OUTPOINT)
-    # delegates set before roles existed are restart keys
-    old = node_state(OUTPOINT, None, {}, {"delegate_keys": [public("r").hex()]})
-    assert old.role_of(public("r")) == Role.RESTART
+    # delegates set before permissions existed may start the node and no more
+    old = node_state(OUTPOINT, None, {}, {"delegate_keys": [public("s").hex()]})
+    assert old.permission_of(public("s")) == Permission.START
 
 
-def test_the_manager_link_names_the_owners_outpoints() -> None:
-    made = manager_link(MANAGER, [OUTPOINT])
-    assert made.proof_verifies() and made.manager_key == public("signer manager")
-
-
-RESTART = secret("signer restart")
-RESTARTED = [Delegate(public("signer restart"), Role.RESTART)]
+def test_the_delegate_link_names_the_owners_outpoints() -> None:
+    made = delegate_link(BINDER, [OUTPOINT])
+    assert made.proof_verifies() and made.delegate_key == public("signer bind delegate")
 
 
 def lapsed(delegates: list[Delegate]) -> NodeState:
-    """An outpoint off the list whose machine "a" has keys in force."""
-    held = link("a")
+    """A node off the list whose keys in force are machine a's."""
+    bound = link("a")
     return NodeState(
         OUTPOINT,
         delegates=delegates,
-        identity_key=held.identity_key,
-        draw_key=held.draw_key,
-        identity_proof=held.proof,
+        identity_key=bound.identity_key,
+        draw_key=bound.draw_key,
+        identity_proof=bound.proof,
         in_force_since=431,
     )
 
 
-async def test_a_restart_key_starts_a_lapsed_node_with_the_keys_in_force() -> None:
-    chain = TableChain(lapsed(RESTARTED))
-    done = await restart(
-        chain, RESTART, OUTPOINT, public("a node"), COLLATERAL, now=NOW
+async def test_either_delegate_starts_a_node_that_has_left_the_list() -> None:
+    for delegates, key in ((MAY_START, STARTER), (MAY_BIND, BINDER)):
+        chain = TableChain(lapsed(delegates))
+        done = await start(chain, key, OUTPOINT, public("a node"), COLLATERAL, now=NOW)
+        assert (done.outcome, done.sent, done.basis) == ("sent", True, None)
+        expected = StartV7(
+            OUTPOINT,
+            public("a node"),
+            HEIGHT,
+            NOW,
+            collateral_pubkey=COLLATERAL.pubkey,
+            by_delegate=True,
+        ).sign(key)
+        assert chain.sent == [expected]
+        # it carries nothing of the node's keys
+        assert link("a").identity_key not in expected
+
+
+async def test_a_start_is_refused_for_another_node_key_or_by_no_delegate() -> None:
+    chain = TableChain(lapsed(MAY_START))
+    done = await start(chain, STARTER, OUTPOINT, public("b node"), COLLATERAL, now=NOW)
+    assert (
+        done.outcome == "refused: that is not the node key of the node's keys in force"
     )
-    assert (done.outcome, done.basis, done.sent) == ("sent", "in-force", True)
-    expected = StartV7(
-        OUTPOINT,
-        public("a node"),
-        HEIGHT,
-        NOW,
-        collateral_pubkey=COLLATERAL.pubkey,
-        link=link("a"),
-        basis=Basis.IN_FORCE,
-        by_delegate=True,
-    ).sign(RESTART)
-    assert chain.sent == [expected]
+    done = await start(chain, BINDER, OUTPOINT, public("a node"), COLLATERAL, now=NOW)
+    assert done.outcome == "refused: the key is no delegate of this outpoint"
+    assert chain.sent == []
+
+
+async def test_a_listed_node_is_not_started() -> None:
+    chain = TableChain(replace(lapsed(MAY_START), listed=True))
+    done = await start(chain, STARTER, OUTPOINT, public("a node"), COLLATERAL, now=NOW)
+    assert done.outcome == "nothing to do: the node is on the list" and chain.sent == []
+
+
+async def test_an_outpoint_with_no_keys_is_not_started() -> None:
+    chain = TableChain(NodeState(OUTPOINT, delegates=MAY_START))
+    done = await start(chain, STARTER, OUTPOINT, public("a node"), COLLATERAL, now=NOW)
+    assert done.outcome == "refused: no keys are set for this outpoint; bind them first"
+    assert chain.sent == []
+
+
+async def test_a_node_whose_keys_are_pending_can_be_started_for_its_machine() -> None:
+    pending = NodeState(
+        OUTPOINT, delegates=MAY_START, pending_identity_key=public("a identity")
+    )
+    chain = TableChain(pending)
+    done = await start(chain, STARTER, OUTPOINT, public("a node"), COLLATERAL, now=NOW)
+    assert done.outcome == "sent" and len(chain.sent) == 1
     assert done.identity_fingerprint == link("a").fingerprint()
-    # a manager key restarts as a restart key does
-    chain = TableChain(lapsed(MANAGED))
-    done = await restart(
-        chain, MANAGER, OUTPOINT, public("a node"), COLLATERAL, now=NOW
-    )
-    assert done.outcome == "sent"
-
-
-async def test_a_restart_is_refused_for_another_node_key_or_by_no_delegate() -> None:
-    chain = TableChain(lapsed(RESTARTED))
-    wrong = await restart(chain, RESTART, OUTPOINT, public("b node"), COLLATERAL)
-    assert wrong.outcome.startswith("refused: that is not the node key")
-    stranger = await restart(chain, MANAGER, OUTPOINT, public("a node"), COLLATERAL)
-    assert stranger.outcome == "refused: the key is no delegate of this outpoint"
-    assert not chain.sent
-
-
-async def test_a_listed_node_is_not_restarted() -> None:
-    state = replace(lapsed(RESTARTED), listed=True)
-    chain = TableChain(state)
-    done = await restart(chain, RESTART, OUTPOINT, public("a node"), COLLATERAL)
-    assert done.outcome == "nothing to do: the node is on the list" and not chain.sent
-
-
-async def test_an_outpoint_that_never_had_keys_is_started_without_any() -> None:
-    chain = TableChain(NodeState(OUTPOINT, delegates=RESTARTED))
-    done = await restart(
-        chain, RESTART, OUTPOINT, public("a node"), COLLATERAL, now=NOW
-    )
-    assert done.outcome == "sent" and done.identity_fingerprint == ""
-    # a delegate signs; no identity bit
-    assert chain.sent[0][5:9] == (0x0101).to_bytes(4, "little")
-
-
-async def test_bind_points_at_restart_for_keys_in_force_on_a_lapsed_node() -> None:
-    chain = TableChain(lapsed(MANAGED))
-    done = await bind(chain, MANAGER, link("a"), COLLATERAL)
-    assert done.outcome == (
-        "nothing to do: these keys are in force; restart starts the node with them"
-    )

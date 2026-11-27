@@ -17,19 +17,19 @@ from .exceptions import (
     FluxDelegateStarterError,
 )
 from .key_manager import DelegateKeyManager, secure_zero_memory
-from .manager_cli import register as register_manager_commands
+from .delegate_cli import register as register_delegate_commands
 from .models import BatchStartItem, BatchStartResult
 from .rpc_client import FluxRPCClient
 from .transaction import FluxnodeStartTransaction
 
 app = typer.Typer(
     name="flux-node-signer",
-    help="Signs for fluxnodes from a workstation: a manager key, bindings and starts",
+    help="Signs for fluxnodes from a workstation: a delegate key, bindings and starts",
     add_completion=False,
 )
 console = Console()
 err_console = Console(stderr=True)
-register_manager_commands(app)
+register_delegate_commands(app)
 
 
 @app.command()

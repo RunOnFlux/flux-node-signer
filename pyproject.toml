@@ -1,7 +1,7 @@
 [project]
 name = "flux-node-signer"
-version = "0.3.0"
-description = "Signs for fluxnodes from a workstation: a manager key, bindings, starts and restarts"
+version = "0.4.0"
+description = "Signs for fluxnodes from a workstation: a delegate key, bindings and starts"
 readme = "README.md"
 requires-python = ">=3.13"
 keywords = ["flux", "fluxnode", "blockchain", "cryptocurrency", "delegates", "transaction", "secp256k1"]

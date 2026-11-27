@@ -1,7 +1,7 @@
 """The node-identity formats of a version 7 fluxnode transaction.
 
-Everything here is bytes and signatures: a node's link and its checks, a manager
-link, the delegates record, and the version 7 start and delegate transactions.
+Everything here is bytes and signatures: a node's link and its checks, a delegate
+link, the delegates record, and the version 7 keys, start and delegate transactions.
 Nothing reads a chain or a file. Integers are little-endian; a txid in text is its
 hash's bytes reversed.
 """
@@ -28,6 +28,7 @@ from .exceptions import ValidationError
 NODE_TX_VERSION = 7
 START_TX_TYPE = 2
 DELEGATE_TX_TYPE = 18
+KEYS_TX_TYPE = 19
 
 TYPE_NORMAL_BIT = 0x0001
 TYPE_P2SH_BIT = 0x0002
@@ -36,16 +37,16 @@ FEATURE_IDENTITY_BIT = 0x0200
 
 LABEL_PROOF = b"FLUXPOP1"
 LABEL_VOUCH = b"FLUXLNK1"
+LABEL_KEYS = b"FLUXKEY1"
 LABEL_START = b"FLUXSTR1"
 LABEL_DELEGATE = b"FLUXDLG1"
-LABEL_MANAGER = b"FLUXMGR1"
+LABEL_DELEGATE_LINK = b"FLUXBND1"
 
 NODE_LINK_PREFIX = "FLUXID1"
-MANAGER_LINK_PREFIX = "FLUXMGR1"
+DELEGATE_LINK_PREFIX = "FLUXBND1"
 
 DELEGATES_RECORD_VERSION = 2
 DELEGATES_UPDATE = 1
-DELEGATES_SIGNING = 2
 MAX_DELEGATES = 4
 
 _HEX = re.compile(r"[0-9a-f]*")
@@ -53,20 +54,20 @@ _OUTPOINT = re.compile(r"([0-9a-f]{64}):(0|[1-9][0-9]{0,9})")
 
 
 class Basis(IntEnum):
-    """What a start says of the keys it carries. The chain refuses a false one."""
+    """What a keys transaction says of the keys it sets. The chain refuses a false
+    one."""
 
-    IN_FORCE = 0
     NEW = 1
     VOUCHED = 2
     REPLACES = 3
 
 
-class Role(IntEnum):
-    """A restart key starts a node with the keys it has; a manager key may also set
-    them."""
+class Permission(IntEnum):
+    """What a delegate may sign for a node: a start, or with bind a keys transaction
+    as well."""
 
-    RESTART = 0
-    MANAGER = 1
+    START = 0
+    BIND = 1
 
 
 def compact_size(n: int) -> bytes:
@@ -239,58 +240,60 @@ class NodeLink:
         return fingerprint(self.identity_key)
 
 
-def manager_hash(manager_key: bytes, outpoints: list[Outpoint]) -> bytes:
+def delegate_link_hash(delegate_key: bytes, outpoints: list[Outpoint]) -> bytes:
     return hash256(
-        manager_key
+        delegate_key
         + compact_size(len(outpoints))
         + b"".join(o.serialize() for o in outpoints)
     )
 
 
 @dataclass(frozen=True)
-class ManagerLink:
-    """A manager key and the outpoints it asks to be named for, signed by that key. An
-    owner's wallet reads it; the chain never sees it."""
+class DelegateLink:
+    """A delegate key and the outpoints it asks to be given the bind permission for,
+    signed by that key. An owner's wallet reads it; the chain never sees it."""
 
-    manager_key: bytes
+    delegate_key: bytes
     proof: bytes
     outpoints: tuple[Outpoint, ...]
 
     def __post_init__(self) -> None:
-        _point(self.manager_key, "the manager key")
+        _point(self.delegate_key, "the delegate key")
         if len(self.proof) != 64:
             raise ValidationError("the proof is not 64 bytes")
         if not self.outpoints:
-            raise ValidationError("a manager link names at least one outpoint")
+            raise ValidationError("a delegate link names at least one outpoint")
         if len(set(self.outpoints)) != len(self.outpoints):
-            raise ValidationError("a manager link names an outpoint twice")
+            raise ValidationError("a delegate link names an outpoint twice")
 
     @classmethod
-    def make(cls, manager_privkey: bytes, outpoints: list[Outpoint]) -> ManagerLink:
-        manager_key = privkey_to_pubkey(manager_privkey, compressed=True)
-        digest = identity_digest(LABEL_MANAGER, manager_hash(manager_key, outpoints))
-        return cls(manager_key, sign_bare(digest, manager_privkey), tuple(outpoints))
+    def make(cls, delegate_privkey: bytes, outpoints: list[Outpoint]) -> DelegateLink:
+        delegate_key = privkey_to_pubkey(delegate_privkey, compressed=True)
+        digest = identity_digest(
+            LABEL_DELEGATE_LINK, delegate_link_hash(delegate_key, outpoints)
+        )
+        return cls(delegate_key, sign_bare(digest, delegate_privkey), tuple(outpoints))
 
     @classmethod
-    def parse(cls, line: str) -> ManagerLink:
+    def parse(cls, line: str) -> DelegateLink:
         parts = line.split(" ")
-        if len(parts) < 4 or parts[0] != MANAGER_LINK_PREFIX:
-            raise ValidationError("not a manager link")
+        if len(parts) < 4 or parts[0] != DELEGATE_LINK_PREFIX:
+            raise ValidationError("not a delegate link")
         return cls(
-            _hex(parts[1], 66, "the manager key"),
+            _hex(parts[1], 66, "the delegate key"),
             _hex(parts[2], 128, "the proof"),
             tuple(Outpoint.parse(p) for p in parts[3:]),
         )
 
     @classmethod
-    def from_fields(cls, fields: dict) -> ManagerLink:
-        if fields.keys() - {"fingerprint"} != {"managerkey", "proof", "outpoints"}:
-            raise ValidationError("not a manager link")
+    def from_fields(cls, fields: dict) -> DelegateLink:
+        if fields.keys() - {"fingerprint"} != {"delegatekey", "proof", "outpoints"}:
+            raise ValidationError("not a delegate link")
         return cls.parse(
             " ".join(
                 [
-                    MANAGER_LINK_PREFIX,
-                    fields["managerkey"],
+                    DELEGATE_LINK_PREFIX,
+                    fields["delegatekey"],
                     fields["proof"],
                     *fields["outpoints"],
                 ]
@@ -300,8 +303,8 @@ class ManagerLink:
     def line(self) -> str:
         return " ".join(
             [
-                MANAGER_LINK_PREFIX,
-                self.manager_key.hex(),
+                DELEGATE_LINK_PREFIX,
+                self.delegate_key.hex(),
                 self.proof.hex(),
                 *map(str, self.outpoints),
             ]
@@ -309,7 +312,7 @@ class ManagerLink:
 
     def fields(self) -> dict:
         return {
-            "managerkey": self.manager_key.hex(),
+            "delegatekey": self.delegate_key.hex(),
             "fingerprint": self.fingerprint(),
             "proof": self.proof.hex(),
             "outpoints": [str(o) for o in self.outpoints],
@@ -317,18 +320,19 @@ class ManagerLink:
 
     def proof_verifies(self) -> bool:
         digest = identity_digest(
-            LABEL_MANAGER, manager_hash(self.manager_key, list(self.outpoints))
+            LABEL_DELEGATE_LINK,
+            delegate_link_hash(self.delegate_key, list(self.outpoints)),
         )
-        return verify_bare(digest, self.proof, self.manager_key)
+        return verify_bare(digest, self.proof, self.delegate_key)
 
     def fingerprint(self) -> str:
-        return fingerprint(self.manager_key)
+        return fingerprint(self.delegate_key)
 
 
 @dataclass(frozen=True)
 class Delegate:
     key: bytes
-    role: Role
+    permission: Permission
 
     def __post_init__(self) -> None:
         _point(self.key, "a delegate key")
@@ -343,7 +347,7 @@ def delegates_record(delegates: list[Delegate]) -> bytes:
         struct.pack("<bb", DELEGATES_RECORD_VERSION, DELEGATES_UPDATE)
         + compact_size(len(delegates))
         + b"".join(var_bytes(d.key) for d in delegates)
-        + var_bytes(bytes(d.role for d in delegates))
+        + var_bytes(bytes(d.permission for d in delegates))
     )
 
 
@@ -352,7 +356,7 @@ def delegates_hash(delegates: list[Delegate]) -> bytes:
     delegates is named by 32 zero bytes, not by this hash of an empty set."""
     return hash256(
         compact_size(len(delegates))
-        + b"".join(var_bytes(d.key) + bytes([d.role]) for d in delegates)
+        + b"".join(var_bytes(d.key) + bytes([d.permission]) for d in delegates)
     )
 
 
@@ -375,50 +379,56 @@ def txid(transaction: bytes) -> str:
     return hash256(transaction)[::-1].hex()
 
 
+def _head(tx_type: int, flags: int, sign_height: int) -> bytes:
+    return struct.pack("<IbII", NODE_TX_VERSION, tx_type, flags, sign_height)
+
+
+def _one_owner(collateral_pubkey: bytes | None, redeem_script: bytes | None) -> None:
+    if (collateral_pubkey is None) == (redeem_script is None):
+        raise ValidationError(
+            "a transaction names the collateral's key or its redeem script, one of them"
+        )
+
+
 @dataclass(frozen=True)
-class StartV7:
-    """A version 7 start.
+class KeysV7:
+    """A keys transaction: it sets a node's keys from the node's link, or with no
+    link cancels the keys that are pending. It starts nothing.
 
     For an ordinary collateral `collateral_pubkey` is the collateral's key; for a
-    multisig one `redeem_script` is its script and `collateral_pubkey` is unused.
-    With `link` the start carries the link's keys: on a basis other than IN_FORCE it
-    sets them, and on IN_FORCE they are the outpoint's keys in force with the proof
-    on record, which starts the node again. Without `link` it carries no keys.
-    `by_delegate` says a delegate of the outpoint signs in the owner's place.
+    multisig one `redeem_script` is its script. `by_delegate` says a delegate with
+    the bind permission signs in the owner's place; only the owner cancels.
     """
 
     outpoint: Outpoint
-    node_key: bytes
     sign_height: int
     sig_time: int
     collateral_pubkey: bytes | None = None
     redeem_script: bytes | None = None
     link: NodeLink | None = None
-    basis: Basis = Basis.IN_FORCE
+    basis: Basis = Basis.NEW
     by_delegate: bool = False
 
     def __post_init__(self) -> None:
-        if (self.collateral_pubkey is None) == (self.redeem_script is None):
-            raise ValidationError(
-                "a start names the collateral's key or its redeem script, one of them"
-            )
-        if self.link is None and self.basis != Basis.IN_FORCE:
-            raise ValidationError("a start that sets keys carries them")
-        if self.link is not None:
-            if (
-                self.link.outpoint != self.outpoint
-                or self.link.node_key != self.node_key
-            ):
-                raise ValidationError("the link is for another outpoint or node key")
-            if self.basis == Basis.VOUCHED and self.link.vouch is None:
-                raise ValidationError("a vouched start needs the link's vouch")
+        _one_owner(self.collateral_pubkey, self.redeem_script)
+        if self.link is None:
+            if self.by_delegate:
+                raise ValidationError("only the owner cancels pending keys")
+            return
+        if self.link.outpoint != self.outpoint:
+            raise ValidationError("the link is for another outpoint")
+        if self.basis == Basis.VOUCHED and self.link.vouch is None:
+            raise ValidationError("vouched keys need the link's vouch")
 
     def unsigned(self) -> bytes:
         flags = _collateral_flags(self.redeem_script)
+        if self.by_delegate:
+            flags |= FEATURE_DELEGATES_BIT
+        node_key = b""
         identity = b""
-        delegates = b""
         if self.link is not None:
             flags |= FEATURE_IDENTITY_BIT
+            node_key = var_bytes(self.link.node_key)
             identity = (
                 self.link.identity_key
                 + self.link.proof
@@ -428,18 +438,52 @@ class StartV7:
             if self.basis == Basis.VOUCHED:
                 assert self.link.vouch is not None
                 identity += self.link.vouch
+        return (
+            _head(KEYS_TX_TYPE, flags, self.sign_height)
+            + self.outpoint.serialize()
+            + (
+                var_bytes(self.collateral_pubkey)
+                if self.collateral_pubkey is not None
+                else b""
+            )
+            + node_key
+            + (var_bytes(self.redeem_script) if self.redeem_script is not None else b"")
+            + struct.pack("<I", self.sig_time)
+            + identity
+        )
+
+    def sign(self, privkey: bytes) -> bytes:
+        return _signed(self.unsigned(), LABEL_KEYS, privkey)
+
+
+@dataclass(frozen=True)
+class StartV7:
+    """A version 7 start: it puts a node that is off the list in the start list, and
+    carries no keys.
+
+    `node_key` is the node key the node's keys were set with. For an ordinary
+    collateral `collateral_pubkey` is the collateral's key; for a multisig one
+    `redeem_script` is its script. `by_delegate` says a delegate of the outpoint
+    signs in the owner's place.
+    """
+
+    outpoint: Outpoint
+    node_key: bytes
+    sign_height: int
+    sig_time: int
+    collateral_pubkey: bytes | None = None
+    redeem_script: bytes | None = None
+    by_delegate: bool = False
+
+    def __post_init__(self) -> None:
+        _one_owner(self.collateral_pubkey, self.redeem_script)
+
+    def unsigned(self) -> bytes:
+        flags = _collateral_flags(self.redeem_script)
         if self.by_delegate:
             flags |= FEATURE_DELEGATES_BIT
-            # fUsingDelegates, a signing record (it carries no keys), no set replaced.
-            delegates = (
-                b"\x01"
-                + struct.pack("<bb", DELEGATES_RECORD_VERSION, DELEGATES_SIGNING)
-                + NO_DELEGATES
-            )
         return (
-            struct.pack(
-                "<IbII", NODE_TX_VERSION, START_TX_TYPE, flags, self.sign_height
-            )
+            _head(START_TX_TYPE, flags, self.sign_height)
             + self.outpoint.serialize()
             + (
                 var_bytes(self.collateral_pubkey)
@@ -449,8 +493,6 @@ class StartV7:
             + var_bytes(self.node_key)
             + (var_bytes(self.redeem_script) if self.redeem_script is not None else b"")
             + struct.pack("<I", self.sig_time)
-            + identity
-            + delegates
         )
 
     def sign(self, privkey: bytes) -> bytes:
@@ -471,11 +513,7 @@ class DelegateTxV7:
     redeem_script: bytes | None = None
 
     def __post_init__(self) -> None:
-        if (self.collateral_pubkey is None) == (self.redeem_script is None):
-            raise ValidationError(
-                "a delegate transaction names the collateral's key or its redeem"
-                " script, one of them"
-            )
+        _one_owner(self.collateral_pubkey, self.redeem_script)
         if len(self.replaces) != 32:
             raise ValidationError("the hash of the set replaced is 32 bytes")
 
@@ -487,9 +525,7 @@ class DelegateTxV7:
         )
         assert collateral is not None
         return (
-            struct.pack(
-                "<IbII",
-                NODE_TX_VERSION,
+            _head(
                 DELEGATE_TX_TYPE,
                 _collateral_flags(self.redeem_script),
                 self.sign_height,

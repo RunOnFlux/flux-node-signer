@@ -1,8 +1,8 @@
 """What the signer reads from the chain, and how it sends to it.
 
-Nothing a chain answers is trusted for what gets signed: a wrong list gives a start
-whose basis the chain refuses, and wrong delegates give a transaction that names a
-set the outpoint does not have.
+Nothing a chain answers is trusted for what gets signed: a wrong list gives a keys
+transaction whose basis the chain refuses, and wrong delegates give a transaction
+that names a set the outpoint does not have.
 """
 
 from __future__ import annotations
@@ -11,10 +11,10 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from .exceptions import ValidationError
-from .identity import Delegate, Outpoint, Role
+from .identity import Delegate, Outpoint, Permission
 from .rpc_client import FluxRPCClient
 
-_ROLES = {"restart": Role.RESTART, "manager": Role.MANAGER}
+_PERMISSIONS = {"start": Permission.START, "bind": Permission.BIND}
 
 
 def _key(value: Any) -> bytes | None:
@@ -36,15 +36,16 @@ class NodeState:
     identity_key: bytes | None = None
     draw_key: bytes | None = None
     in_force_since: int = 0
-    #: The proof the keys in force were set with; a start that carries them carries it.
+    #: The proof the keys in force were set with: it covers their node key.
     identity_proof: bytes | None = None
-    #: A pair a start has set that the node's machine has not confirmed with yet.
+    #: A pair a keys transaction has set, which the node's machine has not confirmed
+    #: with yet.
     pending_identity_key: bytes | None = None
     pending_since: int = 0
     delegates: list[Delegate] = field(default_factory=list)
 
-    def role_of(self, key: bytes) -> Role | None:
-        return next((d.role for d in self.delegates if d.key == key), None)
+    def permission_of(self, key: bytes) -> Permission | None:
+        return next((d.permission for d in self.delegates if d.key == key), None)
 
 
 def node_state(
@@ -56,9 +57,11 @@ def node_state(
     """Put together fluxd's answers for one outpoint: its row of listfluxnodes (None
     when it is not listed), getidentitykey and listfluxnodedelegates."""
     keys = delegates.get("delegate_keys") or []
-    roles = delegates.get("roles") or ["restart"] * len(keys)
-    if len(roles) != len(keys) or any(r not in _ROLES for r in roles):
-        raise ValidationError(f"the delegates of {outpoint} have no role for every key")
+    permissions = delegates.get("permissions") or ["start"] * len(keys)
+    if len(permissions) != len(keys) or any(p not in _PERMISSIONS for p in permissions):
+        raise ValidationError(
+            f"the delegates of {outpoint} have no permission for every key"
+        )
     row = listed or {}
     return NodeState(
         outpoint=outpoint,
@@ -72,8 +75,8 @@ def node_state(
         pending_identity_key=_key(row.get("identity_pending_pubkey")),
         pending_since=int(row.get("identity_pending_since") or 0),
         delegates=[
-            Delegate(bytes.fromhex(k), _ROLES[r])
-            for k, r in zip(keys, roles, strict=True)
+            Delegate(bytes.fromhex(k), _PERMISSIONS[p])
+            for k, p in zip(keys, permissions, strict=True)
         ],
     )
 
