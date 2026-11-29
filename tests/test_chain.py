@@ -188,8 +188,30 @@ async def test_a_pending_pair_never_listed_comes_from_getidentitystate() -> None
     assert state.pending_identity_key == bytes.fromhex(pending)
     assert state.pending_since == 440
     assert "getidentitystate" in daemon.asked
+    assert state.collateral_pubkey is None
 
     done = await start(
         chain, STARTER, OUTPOINT, public("a node"), COLLATERAL, send=False, now=NOW
     )
     assert done.version == 7
+
+
+async def test_either_transport_reads_the_collateral_key_from_getidentitystate() -> (
+    None
+):
+    key = COLLATERAL.pubkey
+    assert key is not None
+    for chain in chains(
+        Daemon(identity_calls=True, keys_state={"collateral_pubkey": key.hex()})
+    ):
+        state = await chain.node_state(OUTPOINT)
+        assert state.collateral_pubkey == key
+        assert state.collateral_redeem_script is None
+
+
+async def test_a_multisig_collateral_gives_its_redeem_script() -> None:
+    script = bytes.fromhex("5221" + "02" * 33 + "21" + "03" * 33 + "52ae")
+    daemon = Daemon(identity_calls=True, keys_state={"redeem_script": script.hex()})
+    state = await RpcChain(cast("FluxRPCClient", Rpc(daemon))).node_state(OUTPOINT)
+    assert state.collateral_redeem_script == script
+    assert state.collateral_pubkey is None

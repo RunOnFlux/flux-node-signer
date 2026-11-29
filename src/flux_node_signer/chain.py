@@ -44,6 +44,11 @@ class NodeState:
     pending_identity_key: bytes | None = None
     pending_since: int = 0
     delegates: list[Delegate] = field(default_factory=list)
+    #: What the outpoint's transactions name for its collateral, from
+    #: getidentitystate: the public key, or a multisig's redeem script. None where the
+    #: chain has neither.
+    collateral_pubkey: bytes | None = None
+    collateral_redeem_script: bytes | None = None
     #: Whether the chain reached answers for the outpoint's keys and for its delegates.
     #: A daemon from before node identity, and an API that does not pass the calls
     #: through, answer for neither.
@@ -93,6 +98,8 @@ def node_state(
         ],
         identity_known=identity_known,
         delegates_known=delegates_known,
+        collateral_pubkey=_key((keys_state or {}).get("collateral_pubkey")),
+        collateral_redeem_script=_key((keys_state or {}).get("redeem_script")),
     )
 
 
@@ -170,8 +177,8 @@ class RpcChain:
 
 class ApiChain:
     """The network reached through a FluxOS API, which passes daemon calls through:
-    `/daemon/getidentitykey/<txid>/<n>` and `/daemon/listfluxnodedelegates/<txid>/<n>`
-    where it offers them."""
+    `/daemon/getidentitykey/<txid>/<n>`, `/daemon/getidentitystate/<txid>/<n>` and
+    `/daemon/listfluxnodedelegates/<txid>/<n>` where it offers them."""
 
     def __init__(self, api: FluxAPIClient) -> None:
         self.api = api
@@ -187,7 +194,12 @@ class ApiChain:
         delegates = await _or_not_offered(
             self.api.daemon("listfluxnodedelegates", outpoint.txid, outpoint.n)
         )
-        return node_state(outpoint, _row_of(rows or [], outpoint), identity, delegates)
+        keys_state = await _or_not_offered(
+            self.api.daemon("getidentitystate", outpoint.txid, outpoint.n)
+        )
+        return node_state(
+            outpoint, _row_of(rows or [], outpoint), identity, delegates, keys_state
+        )
 
     async def identity_enforced(self) -> bool:
         return _enforced(await self.api.get_blockchain_info())
