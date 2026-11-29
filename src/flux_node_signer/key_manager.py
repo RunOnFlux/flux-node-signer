@@ -84,7 +84,7 @@ class DelegateKeyManager:
         # Encrypt with passphrase (armored=True for ASCII output)
         # pyrage is a Rust extension with no type stubs; its real members
         # aren't visible to static analysis.
-        encrypted = pyrage.passphrase.encrypt(  # ty: ignore[unresolved-attribute]  # pyright: ignore[reportAttributeAccessIssue]
+        encrypted = pyrage.passphrase.encrypt(  # ty: ignore[missing-attribute]  # pyright: ignore[reportAttributeAccessIssue]
             privkey_wif.encode("utf-8"), passphrase, armored=True
         )
 
@@ -109,11 +109,11 @@ class DelegateKeyManager:
         try:
             # pyrage is a Rust extension with no type stubs; its real members
             # aren't visible to static analysis.
-            decrypted = pyrage.passphrase.decrypt(  # ty: ignore[unresolved-attribute]  # pyright: ignore[reportAttributeAccessIssue]
+            decrypted = pyrage.passphrase.decrypt(  # ty: ignore[missing-attribute]  # pyright: ignore[reportAttributeAccessIssue]
                 encrypted_data.encode("utf-8"), passphrase
             )
             return decrypted.decode("utf-8")
-        except pyrage.DecryptError as e:  # ty: ignore[unresolved-attribute]  # pyright: ignore[reportAttributeAccessIssue]
+        except pyrage.DecryptError as e:  # ty: ignore[missing-attribute]  # pyright: ignore[reportAttributeAccessIssue]
             raise ValueError(
                 "Incorrect passphrase or corrupted age-encrypted data"
             ) from e
