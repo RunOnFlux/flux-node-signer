@@ -9,11 +9,11 @@ from rich.console import Console
 
 from .api_client import FluxAPIClient
 from .crypto import decode_wif, privkey_to_pubkey
+from .delegate_cli import register as register_delegate_commands
 from .exceptions import (
     FluxDelegateStarterError,
 )
 from .key_manager import DelegateKeyManager, secure_zero_memory
-from .delegate_cli import register as register_delegate_commands
 from .rpc_client import FluxRPCClient
 
 app = typer.Typer(
@@ -48,7 +48,8 @@ def derive_pubkey(
 
     Examples:
         # From WIF argument
-        flux-node-signer derive-pubkey KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn
+        flux-node-signer derive-pubkey \\
+            KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn
 
         # From key file
         flux-node-signer derive-pubkey --key-file delegate.key.age
@@ -60,7 +61,8 @@ def derive_pubkey(
         # Validate: must provide either wif_key or key_file
         if not wif_key and not key_file:
             console.print(
-                "[red]Error:[/red] Must provide either WIF key argument or --key-file option"
+                "[red]Error:[/red] Must provide either WIF key argument or "
+                "--key-file option"
             )
             sys.exit(1)
         if wif_key and key_file:
@@ -101,10 +103,12 @@ def derive_pubkey(
 
         if not is_compressed:
             console.print(
-                "\n[yellow]Note:[/yellow] This is an uncompressed key (starts with '04')."
+                "\n[yellow]Note:[/yellow] This is an uncompressed key "
+                "(starts with '04')."
             )
             console.print(
-                "[yellow]Compressed format starts with '02' or '03' and is 33 bytes.[/yellow]"
+                "[yellow]Compressed format starts with '02' or '03' "
+                "and is 33 bytes.[/yellow]"
             )
 
     except Exception as e:
@@ -182,7 +186,8 @@ def generate_delegate_key(
                 f"[yellow]⚠[/yellow] Private key saved (UNENCRYPTED): {privkey_path}"
             )
             console.print(
-                "[yellow]  WARNING: Unencrypted private keys are a security risk![/yellow]"
+                "[yellow]  WARNING: Unencrypted private keys are a "
+                "security risk![/yellow]"
             )
 
         # Save public key
@@ -198,7 +203,8 @@ def generate_delegate_key(
 
         console.print("\n[dim]To use this key:[/dim]")
         console.print(
-            f"[dim]  flux-node-signer start <args> --delegate-key-file {privkey_path}[/dim]"
+            "[dim]  flux-node-signer start <args> "
+            f"--delegate-key-file {privkey_path}[/dim]"
         )
 
     except Exception as e:
@@ -237,7 +243,8 @@ def find_start_tx(
     a fluxnode with the given collateral outpoint.
 
     Example:
-        flux-node-signer find-start-tx 1075db55d416d3ca199f55b6084e2115b9345e16c5cf302fc80e9d5fbf5d48d0 0
+        flux-node-signer find-start-tx \\
+            1075db55d416d3ca199f55b6084e2115b9345e16c5cf302fc80e9d5fbf5d48d0 0
     """
     # Validate transport
     if transport not in ("api", "rpc"):
@@ -273,7 +280,8 @@ def check_delegates(
     are authorized for the specified collateral.
 
     Example:
-        flux-node-signer check-delegates 1fa2f8c38b2c62792b5a6d08e13d90acc5120c52ebde2a99a490bf40436c611a
+        flux-node-signer check-delegates \\
+            1fa2f8c38b2c62792b5a6d08e13d90acc5120c52ebde2a99a490bf40436c611a
     """
     asyncio.run(_check_delegates(collateral_txhash, collateral_index))
 
@@ -285,7 +293,8 @@ async def _check_delegates(collateral_txhash: str, collateral_index: int):
 
         client = FluxAPIClient()
         console.print(
-            f"[cyan]Checking delegates for collateral {collateral_txhash}:{collateral_index}...[/cyan]"
+            "[cyan]Checking delegates for collateral "
+            f"{collateral_txhash}:{collateral_index}...[/cyan]"
         )
 
         # Get fluxnode list and find this collateral
@@ -302,7 +311,8 @@ async def _check_delegates(collateral_txhash: str, collateral_index: int):
 
         if not matching_node:
             console.print(
-                f"[yellow]No fluxnode found with collateral {collateral_txhash}:{collateral_index}[/yellow]"
+                "[yellow]No fluxnode found with collateral "
+                f"{collateral_txhash}:{collateral_index}[/yellow]"
             )
             return
 
@@ -401,7 +411,8 @@ async def _find_start_tx(
         console.print(f"[cyan]Collateral: {collateral_txid}:{collateral_index}[/cyan]")
         console.print()
 
-        # Step 1: Check viewdeterministicfluxnodelist (includes both confirmed and unconfirmed nodes)
+        # Step 1: Check viewdeterministicfluxnodelist (includes both confirmed and
+        # unconfirmed nodes)
         console.print("[yellow][1/4][/yellow] Querying network state...")
 
         if isinstance(client, FluxAPIClient):
@@ -437,16 +448,19 @@ async def _find_start_tx(
                 ):
                     added_height = node.get("added_height")
                     console.print(
-                        f"[green]✓[/green] Found node in start list at block height: {added_height}"
+                        "[green]✓[/green] Found node in start list at block height: "
+                        f"{added_height}"
                     )
                     break
 
         if added_height is None:
             err_console.print(
-                f"[red]Error:[/red] Fluxnode not found with collateral {collateral_txid}:{collateral_index}"
+                "[red]Error:[/red] Fluxnode not found with collateral "
+                f"{collateral_txid}:{collateral_index}"
             )
             err_console.print(
-                "[yellow]The node may not be registered yet, or the collateral is incorrect.[/yellow]"
+                "[yellow]The node may not be registered yet, or the collateral "
+                "is incorrect.[/yellow]"
             )
             sys.exit(1)
 
@@ -454,7 +468,8 @@ async def _find_start_tx(
 
         # Step 2: Get the block at added_height with full transaction details
         console.print(
-            f"[yellow][2/4][/yellow] Fetching block {added_height} with all transaction details..."
+            f"[yellow][2/4][/yellow] Fetching block {added_height} "
+            "with all transaction details..."
         )
 
         if isinstance(client, FluxAPIClient):
@@ -479,7 +494,8 @@ async def _find_start_tx(
         tx_details = None
 
         for tx_data in transactions:
-            # Check if it's a START transaction (version 5 or 6, type "Starting a fluxnode")
+            # Check if it's a START transaction (version 5 or 6, type
+            # "Starting a fluxnode")
             # that references our collateral
             if (
                 tx_data.get("version") in (5, 6)
@@ -523,7 +539,8 @@ async def _find_start_tx(
                 console.print("  Using Delegates: [green]Yes[/green]")
                 delegate_data = tx_details.get("delegate_data", {})
                 console.print(
-                    f"  Delegate Type: {delegate_data.get('type')} ({'UPDATE' if delegate_data.get('type') == 1 else 'SIGNING'})"
+                    f"  Delegate Type: {delegate_data.get('type')} "
+                    f"({'UPDATE' if delegate_data.get('type') == 1 else 'SIGNING'})"
                 )
                 if delegate_data.get("keys"):
                     console.print("  Authorized Delegate Keys:")
@@ -602,7 +619,8 @@ def _format_decoded_tx(decoded: dict) -> str:
     if decoded.get("type") == "Starting a fluxnode" or "collateral" in decoded:
         lines.append("\nFluxnode Data:")
         lines.append(
-            f"  Collateral: {decoded.get('collateral', decoded.get('collateral_output', 'N/A'))}"
+            "  Collateral: "
+            f"{decoded.get('collateral', decoded.get('collateral_output', 'N/A'))}"
         )
 
         collateral_pk = decoded.get("collateral_pubkey", "")

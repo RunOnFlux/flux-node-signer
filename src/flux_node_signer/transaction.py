@@ -166,19 +166,24 @@ class FluxnodeStartTransaction:
         Args:
             collateral_txhash: Collateral transaction hash (hex string, 64 chars)
             collateral_index: Collateral output index
-            collateral_pubkey: P2PKH collateral public key (33 bytes compressed or 65 bytes uncompressed)
-            fluxnode_pubkey: Fluxnode public key (33 bytes compressed or 65 bytes uncompressed)
+            collateral_pubkey: P2PKH collateral public key (33 bytes compressed or
+                65 bytes uncompressed)
+            fluxnode_pubkey: Fluxnode public key (33 bytes compressed or 65 bytes
+                uncompressed)
             sig_time: Signature timestamp (default: current time)
-            collateral_redeemscript: P2SH collateral redeem script, mutually exclusive with collateral_pubkey
+            collateral_redeemscript: P2SH collateral redeem script, mutually
+                exclusive with collateral_pubkey
         """
         self.isP2SH = collateral_redeemscript is not None
         if self.isP2SH and collateral_pubkey is not None:
             raise TransactionError(
-                "Provide collateral_pubkey (P2PKH) OR collateral_redeemscript (P2SH), not both"
+                "Provide collateral_pubkey (P2PKH) OR collateral_redeemscript (P2SH), "
+                "not both"
             )
         if not self.isP2SH and collateral_pubkey is None:
             raise TransactionError(
-                "Must provide collateral_pubkey (P2PKH) or collateral_redeemscript (P2SH)"
+                "Must provide collateral_pubkey (P2PKH) or "
+                "collateral_redeemscript (P2SH)"
             )
         if fluxnode_pubkey is None:
             raise TransactionError("fluxnode_pubkey is required")
@@ -195,7 +200,8 @@ class FluxnodeStartTransaction:
                 )
             if len(collateral_redeemscript) > 10_000:
                 raise TransactionError(
-                    f"collateral_redeemscript implausibly long ({len(collateral_redeemscript)} bytes)"
+                    "collateral_redeemscript implausibly long "
+                    f"({len(collateral_redeemscript)} bytes)"
                 )
             if collateral_redeemscript[-1] != 0xAE:  # OP_CHECKMULTISIG
                 raise TransactionError(
@@ -209,7 +215,8 @@ class FluxnodeStartTransaction:
             # Validate collateral pubkey format
             if len(collateral_pubkey) not in (33, 65):
                 raise TransactionError(
-                    f"Collateral pubkey must be 33 bytes (compressed) or 65 bytes (uncompressed), "
+                    "Collateral pubkey must be 33 bytes (compressed) or "
+                    "65 bytes (uncompressed), "
                     f"got {len(collateral_pubkey)}"
                 )
 
@@ -217,17 +224,20 @@ class FluxnodeStartTransaction:
             first_byte = collateral_pubkey[0]
             if len(collateral_pubkey) == 33 and first_byte not in (0x02, 0x03):
                 raise TransactionError(
-                    f"Compressed collateral pubkey must start with 0x02 or 0x03, got {first_byte:#04x}"
+                    "Compressed collateral pubkey must start with 0x02 or 0x03, "
+                    f"got {first_byte:#04x}"
                 )
             if len(collateral_pubkey) == 65 and first_byte not in (0x04, 0x06, 0x07):
                 raise TransactionError(
-                    f"Uncompressed collateral pubkey must start with 0x04, 0x06, or 0x07, got {first_byte:#04x}"
+                    "Uncompressed collateral pubkey must start with 0x04, 0x06, "
+                    f"or 0x07, got {first_byte:#04x}"
                 )
 
         # Validate fluxnode pubkey format
         if len(fluxnode_pubkey) not in (33, 65):
             raise TransactionError(
-                f"Fluxnode pubkey must be 33 bytes (compressed) or 65 bytes (uncompressed), "
+                "Fluxnode pubkey must be 33 bytes (compressed) or "
+                "65 bytes (uncompressed), "
                 f"got {len(fluxnode_pubkey)}"
             )
 
@@ -235,11 +245,13 @@ class FluxnodeStartTransaction:
         first_byte = fluxnode_pubkey[0]
         if len(fluxnode_pubkey) == 33 and first_byte not in (0x02, 0x03):
             raise TransactionError(
-                f"Compressed fluxnode pubkey must start with 0x02 or 0x03, got {first_byte:#04x}"
+                "Compressed fluxnode pubkey must start with 0x02 or 0x03, "
+                f"got {first_byte:#04x}"
             )
         if len(fluxnode_pubkey) == 65 and first_byte not in (0x04, 0x06, 0x07):
             raise TransactionError(
-                f"Uncompressed fluxnode pubkey must start with 0x04, 0x06, or 0x07, got {first_byte:#04x}"
+                "Uncompressed fluxnode pubkey must start with 0x04, 0x06, "
+                f"or 0x07, got {first_byte:#04x}"
             )
 
         # Set fields
@@ -449,8 +461,10 @@ class FluxnodeStartTransaction:
             f"  nVersion={self.nVersion},\n"
             f"  nType={self.nType:#04x},\n"
             f"  nFluxTxVersion={self.nFluxTxVersion:#06x},\n"
-            f"  collateralIn={self.collateralIn.txhash.hex()}:{self.collateralIn.index},\n"
-            f"  pubKey={self.pubKey.hex()} ({'compressed' if len(self.pubKey) == 33 else 'uncompressed'}),\n"
+            f"  collateralIn={self.collateralIn.txhash.hex()}:"
+            f"{self.collateralIn.index},\n"
+            f"  pubKey={self.pubKey.hex()} "
+            f"({'compressed' if len(self.pubKey) == 33 else 'uncompressed'}),\n"
             f"  sigTime={self.sigTime},\n"
             f"  fUsingDelegates={self.fUsingDelegates},\n"
             f"  sig={'<unsigned>' if not self.sig else f'{len(self.sig)} bytes'}\n"

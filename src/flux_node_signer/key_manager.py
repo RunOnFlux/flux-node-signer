@@ -145,7 +145,8 @@ class DelegateKeyManager:
 
         Args:
             key_path: Path to key file
-            passphrase: Optional passphrase (will try stdin, then prompt if encrypted and not provided)
+            passphrase: Optional passphrase (will try stdin, then prompt if encrypted
+                and not provided)
 
         Returns:
             Decrypted WIF private key
@@ -197,7 +198,8 @@ class DelegateKeyManager:
             privkey_wif: Private key in WIF format
             output_path: Where to save the key
             encrypt: Whether to encrypt (default: True)
-            passphrase: Encryption passphrase (will try stdin, then prompt if encrypt=True and not provided)
+            passphrase: Encryption passphrase (will try stdin, then prompt if
+                encrypt=True and not provided)
 
         Raises:
             ValueError: If passphrases don't match

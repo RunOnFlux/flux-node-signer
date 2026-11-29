@@ -520,7 +520,9 @@ async def main():
         FluxRPCClient(host="127.0.0.1", port=16124, username="user", password="pass")
     )
     # The line fluxd gives in getfluxnodestatus as identity_link_text
-    link = NodeLink.parse("FLUXID1 <txid>:<n> <identitykey> <proof> <drawkey> <nodekey>")
+    link = NodeLink.parse(
+        "FLUXID1 <txid>:<n> <identitykey> <proof> <drawkey> <nodekey>"
+    )
     collateral = Collateral(pubkey=bytes.fromhex("<the collateral's public key>"))
 
     done = await bind(chain, delegate_key, link, collateral, send=False)
@@ -544,15 +546,20 @@ from flux_node_signer import (
     decode_wif,
 )
 
+
 async def main():
     # Decode delegate key
-    delegate_privkey, _ = decode_wif("KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn")
+    delegate_privkey, _ = decode_wif(
+        "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn"
+    )
 
     # Build transaction
     tx = FluxnodeStartTransaction(
         collateral_txhash="1075db55d416d3ca199f55b6084e2115b9345e16c5cf302fc80e9d5fbf5d48d0",
         collateral_index=0,
-        fluxnode_pubkey=bytes.fromhex("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"),
+        fluxnode_pubkey=bytes.fromhex(
+            "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        ),
     )
 
     # Sign transaction
@@ -565,13 +572,11 @@ async def main():
 
     # Option 2: Send via direct RPC (requires credentials)
     rpc_client = FluxRPCClient(
-        host="127.0.0.1",
-        port=16124,
-        username="myuser",
-        password="mypassword"
+        host="127.0.0.1", port=16124, username="myuser", password="mypassword"
     )
     txid = await rpc_client.send_raw_transaction(tx.to_hex())
     print(f"Transaction sent via RPC: {txid}")
+
 
 if __name__ == "__main__":
     asyncio.run(main())

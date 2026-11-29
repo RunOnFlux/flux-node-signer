@@ -79,7 +79,8 @@ class FluxAPIClient:
 
                     # Check for API error format
                     if isinstance(result, dict):
-                        # Flux API returns {status: "error", data: {message: ...}} on error
+                        # Flux API returns {status: "error", data: {message: ...}}
+                        # on error
                         if result.get("status") == "error":
                             error_msg = result.get("data", {}).get(
                                 "message", "Unknown error"
@@ -106,7 +107,9 @@ class FluxAPIClient:
         # All retries failed
         raise RPCError(
             {
-                "message": f"Request failed after {self.max_retries} attempts: {last_error}",
+                "message": (
+                    f"Request failed after {self.max_retries} attempts: {last_error}"
+                ),
                 "code": -1,
             }
         )

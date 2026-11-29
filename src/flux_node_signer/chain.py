@@ -59,12 +59,16 @@ def node_state(
     listed: dict[str, Any] | None,
     identity: dict[str, Any] | None,
     delegates: dict[str, Any] | None,
+    keys_state: dict[str, Any] | None = None,
 ) -> NodeState:
     """Put together fluxd's answers for one outpoint: its row of listfluxnodes (None
     when it is not listed), getidentitykey and listfluxnodedelegates (each None when
-    the chain reached does not offer the call)."""
+    the chain reached does not offer the call), and getidentitystate (None when not
+    offered). A pending pair is getidentitystate's, which gives it for an outpoint that
+    has never been listed; without it, the list's row's."""
     identity_known, delegates_known = identity is not None, delegates is not None
     identity, delegates = identity or {}, delegates or {}
+    pending = keys_state if keys_state is not None else (listed or {})
     keys = delegates.get("delegate_keys") or []
     permissions = delegates.get("permissions") or ["start"] * len(keys)
     if len(permissions) != len(keys) or any(p not in _PERMISSIONS for p in permissions):
@@ -81,8 +85,8 @@ def node_state(
         draw_key=_key(identity.get("draw_pubkey")),
         in_force_since=int(identity.get("in_force_since") or 0),
         identity_proof=_key(identity.get("identity_proof")),
-        pending_identity_key=_key(row.get("identity_pending_pubkey")),
-        pending_since=int(row.get("identity_pending_since") or 0),
+        pending_identity_key=_key(pending.get("identity_pending_pubkey")),
+        pending_since=int(pending.get("identity_pending_since") or 0),
         delegates=[
             Delegate(bytes.fromhex(k), _PERMISSIONS[p])
             for k, p in zip(keys, permissions, strict=True)
@@ -150,7 +154,12 @@ class RpcChain:
         delegates = await _or_not_offered(
             self.rpc.call("listfluxnodedelegates", outpoint.txid, str(outpoint.n))
         )
-        return node_state(outpoint, _row_of(rows, outpoint), identity, delegates)
+        keys_state = await _or_not_offered(
+            self.rpc.call("getidentitystate", outpoint.txid, outpoint.n)
+        )
+        return node_state(
+            outpoint, _row_of(rows, outpoint), identity, delegates, keys_state
+        )
 
     async def identity_enforced(self) -> bool:
         return _enforced(await self.rpc.call("getblockchaininfo"))

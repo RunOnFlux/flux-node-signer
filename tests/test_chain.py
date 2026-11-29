@@ -2,12 +2,15 @@
 table, with the node identity calls and without them."""
 
 import hashlib
+from typing import cast
 
 import pytest
 
+from flux_node_signer.api_client import FluxAPIClient
 from flux_node_signer.chain import ApiChain, RpcChain
 from flux_node_signer.exceptions import NotOffered, ValidationError
 from flux_node_signer.identity import Outpoint, Permission
+from flux_node_signer.rpc_client import FluxRPCClient
 from flux_node_signer.signer import Collateral, bind, start, view
 from flux_node_signer.transaction import FluxnodeStartTransaction
 
@@ -31,17 +34,27 @@ class Daemon:
     """fluxd's answers. One from before node identity has no getidentitykey and, here,
     no listfluxnodedelegates."""
 
-    def __init__(self, *, identity_calls: bool, listed: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        identity_calls: bool,
+        listed: bool = False,
+        keys_state: dict | None = None,
+    ) -> None:
         self.identity_calls = identity_calls
         self.listed = listed
+        # getidentitystate's answer; an API does not pass it through.
+        self.keys_state = keys_state or {}
         self.sent: list[str] = []
         self.asked: list[str] = []
 
     def answer(self, call: str) -> object:
         self.asked.append(call)
-        if call in ("getidentitykey", "listfluxnodedelegates"):
+        if call in ("getidentitykey", "listfluxnodedelegates", "getidentitystate"):
             if not self.identity_calls:
                 raise NotOffered(call)
+            if call == "getidentitystate":
+                return self.keys_state
             return IDENTITY if call == "getidentitykey" else DELEGATES
         if call in ("listfluxnodes", "viewdeterministicfluxnodelist"):
             return [ROW] if self.listed else []
@@ -87,7 +100,10 @@ class Api:
 
 
 def chains(daemon: Daemon) -> list:
-    return [RpcChain(Rpc(daemon)), ApiChain(Api(daemon))]  # type: ignore[arg-type]
+    return [
+        RpcChain(cast("FluxRPCClient", Rpc(daemon))),
+        ApiChain(cast("FluxAPIClient", Api(daemon))),
+    ]
 
 
 async def test_either_transport_reads_one_state_where_the_calls_are_offered() -> None:
@@ -124,7 +140,11 @@ async def test_start_over_a_chain_without_the_calls_is_version_6_and_unchecked()
     expected.sign(STARTER)
     for transport in (RpcChain, ApiChain):
         daemon = Daemon(identity_calls=False)
-        chain = transport((Rpc if transport is RpcChain else Api)(daemon))  # type: ignore[arg-type]
+        chain = (
+            RpcChain(cast("FluxRPCClient", Rpc(daemon)))
+            if transport is RpcChain
+            else ApiChain(cast("FluxAPIClient", Api(daemon)))
+        )
         done = await start(
             chain, STARTER, OUTPOINT, public("a node"), COLLATERAL, send=False, now=NOW
         )
@@ -152,3 +172,24 @@ async def test_bind_and_view_need_a_chain_that_answers_for_keys() -> None:
             await bind(chain, BINDER, link("b"), Collateral(pubkey=COLLATERAL.pubkey))
         with pytest.raises(ValidationError, match="listfluxnodedelegates"):
             await view(chain, public("signer bind delegate"), [OUTPOINT])
+
+
+async def test_a_pending_pair_never_listed_comes_from_getidentitystate() -> None:
+    """Bound but not yet started: no list row holds the pending pair,
+    getidentitystate does, and the start is version 7."""
+    pending = public("a pending identity").hex()
+    daemon = Daemon(
+        identity_calls=True,
+        keys_state={"identity_pending_pubkey": pending, "identity_pending_since": 440},
+    )
+    chain = RpcChain(cast("FluxRPCClient", Rpc(daemon)))
+    state = await chain.node_state(OUTPOINT)
+    assert not state.listed
+    assert state.pending_identity_key == bytes.fromhex(pending)
+    assert state.pending_since == 440
+    assert "getidentitystate" in daemon.asked
+
+    done = await start(
+        chain, STARTER, OUTPOINT, public("a node"), COLLATERAL, send=False, now=NOW
+    )
+    assert done.version == 7

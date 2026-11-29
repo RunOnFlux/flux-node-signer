@@ -374,7 +374,8 @@ class TestFluxnodeStartTransactionP2SH:
             )
 
     def test_requires_one_collateral_type(self):
-        """Providing neither collateral_pubkey nor collateral_redeemscript is an error."""
+        """Providing neither collateral_pubkey nor collateral_redeemscript is an
+        error."""
         with pytest.raises(TransactionError):
             FluxnodeStartTransaction(
                 collateral_txhash=self.COLLATERAL_TXHASH,
