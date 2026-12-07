@@ -1,6 +1,6 @@
 [project]
 name = "flux-node-signer"
-version = "0.4.1"
+version = "0.5.0"
 description = "Signs for fluxnodes from a workstation: a delegate key, bindings and starts"
 readme = "README.md"
 requires-python = ">=3.13"
