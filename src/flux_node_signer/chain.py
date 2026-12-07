@@ -106,6 +106,11 @@ def node_state(
 class Chain(Protocol):
     async def height(self) -> int: ...
 
+    async def chain_id(self) -> bytes:
+        """The 32 bytes that name the chain in every identity signature, as its fluxd
+        gives them."""
+        ...
+
     async def node_state(self, outpoint: Outpoint) -> NodeState: ...
 
     async def identity_enforced(self) -> bool:
@@ -128,6 +133,22 @@ def _row_of(rows: list[dict[str, Any]], outpoint: Outpoint) -> dict[str, Any] | 
         ),
         None,
     )
+
+
+def _chain_id(info: dict[str, Any]) -> bytes:
+    """getblockchaininfo's `chain_id`. A daemon that gives none signs and checks
+    nothing this program makes."""
+    text = info.get("chain_id")
+    try:
+        chain = bytes.fromhex(text) if isinstance(text, str) else b""
+    except ValueError:
+        chain = b""
+    if len(chain) != 32:
+        raise ValidationError(
+            "the daemon reached does not name its chain (chain_id in"
+            " getblockchaininfo): it is older than the signatures this program makes"
+        )
+    return chain
 
 
 def _enforced(info: dict[str, Any]) -> bool:
@@ -171,6 +192,9 @@ class RpcChain:
     async def identity_enforced(self) -> bool:
         return _enforced(await self.rpc.call("getblockchaininfo"))
 
+    async def chain_id(self) -> bytes:
+        return _chain_id(await self.rpc.call("getblockchaininfo"))
+
     async def send(self, transaction: bytes) -> str:
         return await self.rpc.call("sendrawtransaction", transaction.hex())
 
@@ -203,6 +227,9 @@ class ApiChain:
 
     async def identity_enforced(self) -> bool:
         return _enforced(await self.api.get_blockchain_info())
+
+    async def chain_id(self) -> bytes:
+        return _chain_id(await self.api.get_blockchain_info())
 
     async def send(self, transaction: bytes) -> str:
         return await self.api.send_raw_transaction(transaction.hex())

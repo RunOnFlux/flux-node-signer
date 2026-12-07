@@ -128,12 +128,21 @@ class Outpoint:
         return f"{self.txid}:{self.n}"
 
 
-def identity_digest(label: bytes, hashed: bytes) -> bytes:
-    """What an identity signature is over: the use's eight-byte label, then a 32-byte
-    hash."""
-    if len(label) != 8 or len(hashed) != 32:
-        raise ValueError("a label is 8 bytes and a hash 32")
-    return hash256(label + hashed)
+def identity_digest(label: bytes, chain: bytes, hashed: bytes) -> bytes:
+    """What an identity signature is over: the use's eight-byte label, the chain, then a
+    32-byte hash. The chain is the 32 bytes fluxd gives as `chain_id`, in the order they
+    are signed: a signature is of one chain and is refused on every other."""
+    if len(label) != 8 or len(chain) != 32 or len(hashed) != 32:
+        raise ValueError("a label is 8 bytes, a chain 32 and a hash 32")
+    return hash256(label + chain + hashed)
+
+
+def delegate_link_digest(hashed: bytes) -> bytes:
+    """What a delegate link's proof is over. A link is read by an owner's wallet and by
+    no chain: it names the outpoints it is for, and no chain."""
+    if len(hashed) != 32:
+        raise ValueError("a hash is 32 bytes")
+    return hash256(LABEL_DELEGATE_LINK + hashed)
 
 
 def key_set_hash(
@@ -222,18 +231,19 @@ class NodeLink:
             self.outpoint, self.identity_key, self.draw_key, self.node_key
         )
 
-    def proof_verifies(self) -> bool:
-        """Whether the identity key signed this outpoint and these three keys."""
+    def proof_verifies(self, chain: bytes) -> bool:
+        """Whether the identity key signed this outpoint and these three keys on
+        `chain`."""
         return verify_bare(
-            identity_digest(LABEL_PROOF, self.key_set_hash()),
+            identity_digest(LABEL_PROOF, chain, self.key_set_hash()),
             self.proof,
             self.identity_key,
         )
 
-    def vouched_by(self, key: bytes) -> bool:
-        """Whether the link carries a vouch that `key` signed."""
+    def vouched_by(self, key: bytes, chain: bytes) -> bool:
+        """Whether the link carries a vouch that `key` signed on `chain`."""
         return self.vouch is not None and verify_bare(
-            identity_digest(LABEL_VOUCH, self.key_set_hash()), self.vouch, key
+            identity_digest(LABEL_VOUCH, chain, self.key_set_hash()), self.vouch, key
         )
 
     def fingerprint(self) -> str:
@@ -269,9 +279,7 @@ class DelegateLink:
     @classmethod
     def make(cls, delegate_privkey: bytes, outpoints: list[Outpoint]) -> DelegateLink:
         delegate_key = privkey_to_pubkey(delegate_privkey, compressed=True)
-        digest = identity_digest(
-            LABEL_DELEGATE_LINK, delegate_link_hash(delegate_key, outpoints)
-        )
+        digest = delegate_link_digest(delegate_link_hash(delegate_key, outpoints))
         return cls(delegate_key, sign_bare(digest, delegate_privkey), tuple(outpoints))
 
     @classmethod
@@ -319,9 +327,8 @@ class DelegateLink:
         }
 
     def proof_verifies(self) -> bool:
-        digest = identity_digest(
-            LABEL_DELEGATE_LINK,
-            delegate_link_hash(self.delegate_key, list(self.outpoints)),
+        digest = delegate_link_digest(
+            delegate_link_hash(self.delegate_key, list(self.outpoints))
         )
         return verify_bare(digest, self.proof, self.delegate_key)
 
@@ -367,9 +374,9 @@ def _collateral_flags(redeem_script: bytes | None) -> int:
     return TYPE_P2SH_BIT if redeem_script is not None else TYPE_NORMAL_BIT
 
 
-def _signed(unsigned: bytes, label: bytes, privkey: bytes) -> bytes:
+def _signed(unsigned: bytes, label: bytes, privkey: bytes, chain: bytes) -> bytes:
     signature = sign_compact(
-        identity_digest(label, hash256(unsigned)), privkey, compressed=True
+        identity_digest(label, chain, hash256(unsigned)), privkey, compressed=True
     )
     return unsigned + var_bytes(signature)
 
@@ -452,8 +459,9 @@ class KeysV7:
             + identity
         )
 
-    def sign(self, privkey: bytes) -> bytes:
-        return _signed(self.unsigned(), LABEL_KEYS, privkey)
+    def sign(self, privkey: bytes, chain: bytes) -> bytes:
+        """The transaction, signed for `chain` (fluxd's `chain_id`)."""
+        return _signed(self.unsigned(), LABEL_KEYS, privkey, chain)
 
 
 @dataclass(frozen=True)
@@ -495,8 +503,9 @@ class StartV7:
             + struct.pack("<I", self.sig_time)
         )
 
-    def sign(self, privkey: bytes) -> bytes:
-        return _signed(self.unsigned(), LABEL_START, privkey)
+    def sign(self, privkey: bytes, chain: bytes) -> bytes:
+        """The transaction, signed for `chain` (fluxd's `chain_id`)."""
+        return _signed(self.unsigned(), LABEL_START, privkey, chain)
 
 
 @dataclass(frozen=True)
@@ -537,5 +546,6 @@ class DelegateTxV7:
             + self.replaces
         )
 
-    def sign(self, privkey: bytes) -> bytes:
-        return _signed(self.unsigned(), LABEL_DELEGATE, privkey)
+    def sign(self, privkey: bytes, chain: bytes) -> bytes:
+        """The transaction, signed for `chain` (fluxd's `chain_id`)."""
+        return _signed(self.unsigned(), LABEL_DELEGATE, privkey, chain)

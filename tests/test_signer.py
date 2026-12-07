@@ -31,6 +31,10 @@ from flux_node_signer.signer import (
 from flux_node_signer.transaction import FluxnodeStartTransaction
 
 NOW = 1795000000
+# The chain the table stands for, as its fluxd would give it.
+CHAIN = bytes.fromhex(
+    "cee0d18d04f3af9e09d942226104b6e0901d8cf1d2695f71b5c28da860879901"
+)
 HEIGHT = 450
 
 
@@ -62,10 +66,12 @@ def link(
     return NodeLink(
         outpoint,
         identity,
-        sign_bare(identity_digest(LABEL_PROOF, key_set), secret(f"{machine} identity")),
+        sign_bare(
+            identity_digest(LABEL_PROOF, CHAIN, key_set), secret(f"{machine} identity")
+        ),
         draw,
         node,
-        sign_bare(identity_digest(LABEL_VOUCH, key_set), secret(vouched_by))
+        sign_bare(identity_digest(LABEL_VOUCH, CHAIN, key_set), secret(vouched_by))
         if vouched_by
         else None,
     )
@@ -84,6 +90,9 @@ class TableChain:
 
     async def height(self) -> int:
         return HEIGHT
+
+    async def chain_id(self) -> bytes:
+        return CHAIN
 
     async def node_state(self, outpoint: Outpoint) -> NodeState:
         return self.states.get(outpoint, NodeState(outpoint))
@@ -104,19 +113,21 @@ def test_the_basis_is_what_the_chain_shows_for_the_outpoint() -> None:
         node_key=public("a node"),
         identity_key=public("a identity"),
     )
-    assert choose_basis(link("a"), unlisted) == Basis.NEW
-    assert choose_basis(link("a", vouched_by="a node"), unlisted) == Basis.NEW
+    assert choose_basis(link("a"), unlisted, CHAIN) == Basis.NEW
+    assert choose_basis(link("a", vouched_by="a node"), unlisted, CHAIN) == Basis.NEW
     # the first binding of a running node: vouched by the node key the list shows
-    assert choose_basis(link("a", vouched_by="a node"), listed) == Basis.VOUCHED
-    assert choose_basis(link("b", vouched_by="b node"), listed) == Basis.REPLACES
-    assert choose_basis(link("a"), listed) == Basis.REPLACES
+    assert choose_basis(link("a", vouched_by="a node"), listed, CHAIN) == Basis.VOUCHED
+    assert choose_basis(link("b", vouched_by="b node"), listed, CHAIN) == Basis.REPLACES
+    assert choose_basis(link("a"), listed, CHAIN) == Basis.REPLACES
     # the same machine renewing its keys: vouched by the identity key in force
-    assert choose_basis(link("b", vouched_by="a identity"), bound) == Basis.VOUCHED
+    assert (
+        choose_basis(link("b", vouched_by="a identity"), bound, CHAIN) == Basis.VOUCHED
+    )
     # once an identity key is in force the node key vouches for nothing
-    assert choose_basis(link("b", vouched_by="a node"), bound) == Basis.REPLACES
+    assert choose_basis(link("b", vouched_by="a node"), bound, CHAIN) == Basis.REPLACES
     # an outpoint off the list that has had a key is never new again
     lapsed = NodeState(OUTPOINT, identity_key=public("a identity"), in_force_since=420)
-    assert choose_basis(link("b"), lapsed) == Basis.REPLACES
+    assert choose_basis(link("b"), lapsed, CHAIN) == Basis.REPLACES
 
 
 async def test_a_bind_delegate_binds_a_new_node_and_starts_nothing() -> None:
@@ -136,7 +147,7 @@ async def test_a_bind_delegate_binds_a_new_node_and_starts_nothing() -> None:
         link=link("a"),
         basis=Basis.NEW,
         by_delegate=True,
-    ).sign(BINDER)
+    ).sign(BINDER, CHAIN)
     # one transaction, and it is the keys transaction: no start follows it
     assert chain.sent == [expected] and done.transaction == expected.hex()
 
@@ -155,7 +166,7 @@ async def test_nothing_is_signed_for_a_bad_link_or_without_the_bind_permission()
     forged = replace(good, draw_key=public("b draw"))
     chain = TableChain(NodeState(OUTPOINT, delegates=MAY_BIND))
     done = await bind(chain, BINDER, forged, COLLATERAL, now=NOW)
-    assert done.outcome == "refused: the link's proof does not verify"
+    assert done.outcome == "refused: the link's proof does not verify on this chain"
 
     # a key that is no delegate, and one that may only start
     for delegates, key in ((MAY_START, BINDER), (MAY_START, STARTER), ([], BINDER)):
@@ -222,7 +233,7 @@ async def test_a_multisig_collateral_is_named_by_its_redeem_script() -> None:
         link=link("a"),
         basis=Basis.NEW,
         by_delegate=True,
-    ).sign(BINDER)
+    ).sign(BINDER, CHAIN)
     assert done.outcome == "sent" and chain.sent == [expected]
 
 
@@ -336,7 +347,7 @@ async def test_either_delegate_starts_a_node_that_has_left_the_list() -> None:
             NOW,
             collateral_pubkey=COLLATERAL.pubkey,
             by_delegate=True,
-        ).sign(key)
+        ).sign(key, CHAIN)
         assert chain.sent == [expected]
         # it carries nothing of the node's keys
         assert link("a").identity_key not in expected

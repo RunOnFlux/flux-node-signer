@@ -36,6 +36,10 @@ from flux_node_signer.identity import (
     txid,
 )
 
+# Mainnet's chain, as fluxd gives it (`chain_id`).
+CHAIN = bytes.fromhex(
+    "440490b04957a28debc304562d91075669082a9948ce743b2e6c00a561240500"
+)
 SIG_TIME = 1795000000
 SIGN_HEIGHT = 3200000
 
@@ -70,12 +74,12 @@ REDEEM_SCRIPT = bytes.fromhex(
 )
 
 PROOF = (
-    "6a80700fadcf25d4f7a4afef5f4407b500c7ca3e41a3014f856b9a7ce6ce6ead35383892bb4250083eaabea385fc82bf"
-    "413b481b77d9a0313595db03553f3dfb"
+    "783cd8766cffabdd38eb41e224ab6fe1242d8bbb1ef4a0dc19b9172200c8d6277511ce0aa4c318fda42ce77ac6f11dee"
+    "6dd2996380c79740371a7b60246958ff"
 )
 VOUCH = (
-    "6e273f3f93468828912717f1f3803b2cf1c2e2ed02c58182bc15f119a162f3a44bfc2837aff39f03dcb539c379384f4a"
-    "8a1e723b851a8310fcc6eabe54e62e06"
+    "77779a5399c5c92b208fb34f77e180b02a9d900d0764704d035e96c456edc78e2b8fabb6184104f1238dc92c060ed505"
+    "cf91f562f5c0552c7e1f5a8ad0266331"
 )
 LINK = (
     "FLUXID1 3a27e50730bbcd1b69caa14a80e829be896aa981d35ca625266a59012dbc2d05:0 "
@@ -86,8 +90,8 @@ LINK = (
     f"{VOUCH}"
 )
 MULTISIG_PROOF = (
-    "b35e1c1560d58d31ad954ce3069e4adc30f4a151d9f2ffe09e475bee4dc13520382527dbb08a721cec655a4dff98d8ea"
-    "7975af9109508a36300147775b912691"
+    "d0ff8ac5d299c1ea98072958a075019264f59849561a2d4f03351e2d5375c2863dbc78f863fb174412a249819d83fa80"
+    "e525638fa6154ecd84d51b9b39962ab4"
 )
 DELEGATE_LINK = (
     "FLUXBND1 02ff0861fdbe700295c487fdc2ccc4b54085ef363eb59bbc9432be0a2055806142 "
@@ -100,90 +104,90 @@ KEYS_NEW = (
     "07000000130102000000d43000052dbc2d01596a2625a65cd381a96a89be29e8804aa1ca691bcdbb3007e5273a000000"
     "002103a0af5d06f4a1be944b203994f7ba86a87834555ec1e02a854a7f10d57e068d102102929ca91adbb36086a573b0"
     "26a2682ba7adaf45fb2506240cbbab1e5107338cffc086fd6a0279b6864bc95a88eb3f91611d5ec1a31397ace59801c0"
-    "03e9ade49d5830f50e666a80700fadcf25d4f7a4afef5f4407b500c7ca3e41a3014f856b9a7ce6ce6ead35383892bb42"
-    "50083eaabea385fc82bf413b481b77d9a0313595db03553f3dfb033bfb696841cdadf4a68a6f03fb96c1c826be077b2c"
-    "04fe7d3f426948cf6f6b2401412016f4203b6f4a5ac2241d21cfdb36b7478b46809f281e39b888bee5c3c8e7783e210e"
-    "bac7c17bbd856894936217fc61a630ffacb1b47e02716b31001508106df8"
+    "03e9ade49d5830f50e66783cd8766cffabdd38eb41e224ab6fe1242d8bbb1ef4a0dc19b9172200c8d6277511ce0aa4c3"
+    "18fda42ce77ac6f11dee6dd2996380c79740371a7b60246958ff033bfb696841cdadf4a68a6f03fb96c1c826be077b2c"
+    "04fe7d3f426948cf6f6b2401411f8772d3b94c5d0dc43080f8575f7747ec25ce9168db79678dc0e79aeccc83c3d93a3d"
+    "858a912f18389c241ed22d2c022453807130ba4a778be7db460e677d17f3"
 )
 KEYS_VOUCHED = (
     "07000000130102000000d43000052dbc2d01596a2625a65cd381a96a89be29e8804aa1ca691bcdbb3007e5273a000000"
     "002103a0af5d06f4a1be944b203994f7ba86a87834555ec1e02a854a7f10d57e068d102102929ca91adbb36086a573b0"
     "26a2682ba7adaf45fb2506240cbbab1e5107338cffc086fd6a0279b6864bc95a88eb3f91611d5ec1a31397ace59801c0"
-    "03e9ade49d5830f50e666a80700fadcf25d4f7a4afef5f4407b500c7ca3e41a3014f856b9a7ce6ce6ead35383892bb42"
-    "50083eaabea385fc82bf413b481b77d9a0313595db03553f3dfb033bfb696841cdadf4a68a6f03fb96c1c826be077b2c"
-    "04fe7d3f426948cf6f6b24026e273f3f93468828912717f1f3803b2cf1c2e2ed02c58182bc15f119a162f3a44bfc2837"
-    "aff39f03dcb539c379384f4a8a1e723b851a8310fcc6eabe54e62e06411f4b732e5972c35bbb6dc43b3ef33c8ad42a87"
-    "22496593cfb73e9a6267e47e32c11caa46fb6ce76503bf2066df3b34fe190131cfdb39526e89f1a579de584f2e63"
+    "03e9ade49d5830f50e66783cd8766cffabdd38eb41e224ab6fe1242d8bbb1ef4a0dc19b9172200c8d6277511ce0aa4c3"
+    "18fda42ce77ac6f11dee6dd2996380c79740371a7b60246958ff033bfb696841cdadf4a68a6f03fb96c1c826be077b2c"
+    "04fe7d3f426948cf6f6b240277779a5399c5c92b208fb34f77e180b02a9d900d0764704d035e96c456edc78e2b8fabb6"
+    "184104f1238dc92c060ed505cf91f562f5c0552c7e1f5a8ad0266331411fe1f4684aaa83ab0cbd5faebabe338383b307"
+    "3ac87264dd46f264e2c38397284825c611990e3c55e74f2895b79ec8b1e7357823174ed07cd927c7e95ab1a148ad"
 )
 KEYS_REPLACES = (
     "07000000130102000000d43000052dbc2d01596a2625a65cd381a96a89be29e8804aa1ca691bcdbb3007e5273a000000"
     "002103a0af5d06f4a1be944b203994f7ba86a87834555ec1e02a854a7f10d57e068d102102929ca91adbb36086a573b0"
     "26a2682ba7adaf45fb2506240cbbab1e5107338cffc086fd6a0279b6864bc95a88eb3f91611d5ec1a31397ace59801c0"
-    "03e9ade49d5830f50e666a80700fadcf25d4f7a4afef5f4407b500c7ca3e41a3014f856b9a7ce6ce6ead35383892bb42"
-    "50083eaabea385fc82bf413b481b77d9a0313595db03553f3dfb033bfb696841cdadf4a68a6f03fb96c1c826be077b2c"
-    "04fe7d3f426948cf6f6b24034120e039b0b860200b60ab0e4d6920727cbad85f64dbc1158b711110ac68556411cd5eec"
-    "712363133167b2e72cbd8977699d5f3766c3ba43afefab5450dd254a4aa1"
+    "03e9ade49d5830f50e66783cd8766cffabdd38eb41e224ab6fe1242d8bbb1ef4a0dc19b9172200c8d6277511ce0aa4c3"
+    "18fda42ce77ac6f11dee6dd2996380c79740371a7b60246958ff033bfb696841cdadf4a68a6f03fb96c1c826be077b2c"
+    "04fe7d3f426948cf6f6b24034120e2f78a1350c92d1cc5eb01718664b784fb0d18af4d8f71c36a44593720bb607979ca"
+    "426ce6a6c2358a85903754feb01fc3b4a868f2d106bb02420c9e954c2f23"
 )
 KEYS_BY_DELEGATE = (
     "07000000130103000000d43000052dbc2d01596a2625a65cd381a96a89be29e8804aa1ca691bcdbb3007e5273a000000"
     "002103a0af5d06f4a1be944b203994f7ba86a87834555ec1e02a854a7f10d57e068d102102929ca91adbb36086a573b0"
     "26a2682ba7adaf45fb2506240cbbab1e5107338cffc086fd6a0279b6864bc95a88eb3f91611d5ec1a31397ace59801c0"
-    "03e9ade49d5830f50e666a80700fadcf25d4f7a4afef5f4407b500c7ca3e41a3014f856b9a7ce6ce6ead35383892bb42"
-    "50083eaabea385fc82bf413b481b77d9a0313595db03553f3dfb033bfb696841cdadf4a68a6f03fb96c1c826be077b2c"
-    "04fe7d3f426948cf6f6b2401411fb9cfc7cdfcae710664a88c121b34e5d7817a7ae3f0036147a2d88e77cbe7c38247a7"
-    "90b1ef727bde5c8c5606eee499a5f0cdf2db2534056ac6b0096eec8c7bc5"
+    "03e9ade49d5830f50e66783cd8766cffabdd38eb41e224ab6fe1242d8bbb1ef4a0dc19b9172200c8d6277511ce0aa4c3"
+    "18fda42ce77ac6f11dee6dd2996380c79740371a7b60246958ff033bfb696841cdadf4a68a6f03fb96c1c826be077b2c"
+    "04fe7d3f426948cf6f6b240141205c430bbea9b7e3abe2c857dd2e1c8fd44fe7ca10e9c9881184b9af31b15599aa1632"
+    "c518fb60581a6bcf22b2db0ce382e58fb6f2134b2030c55bede44cf9558e"
 )
 KEYS_CANCEL = (
     "07000000130100000000d43000052dbc2d01596a2625a65cd381a96a89be29e8804aa1ca691bcdbb3007e5273a000000"
-    "002103a0af5d06f4a1be944b203994f7ba86a87834555ec1e02a854a7f10d57e068d10c086fd6a411fa444a6855a8f67"
-    "ccfe8c0f26a892ad29710bd35075861274ded7b11ea36798922cdc40f396118a06f16a1872b708dea6f21981acb98dd4"
-    "5b91a8cfb1107665c9"
+    "002103a0af5d06f4a1be944b203994f7ba86a87834555ec1e02a854a7f10d57e068d10c086fd6a4120ac750c37592786"
+    "445dbe0c7a9555aeaf9aab0967d2083c7937f2a733951e92b80a5b34d9313f398c8e5de282afb81c542ff3379c69d5e3"
+    "b7fb69c5ca9afa7ea4"
 )
 START_BY_OWNER = (
     "07000000020100000000d43000052dbc2d01596a2625a65cd381a96a89be29e8804aa1ca691bcdbb3007e5273a000000"
     "002103a0af5d06f4a1be944b203994f7ba86a87834555ec1e02a854a7f10d57e068d102102929ca91adbb36086a573b0"
-    "26a2682ba7adaf45fb2506240cbbab1e5107338cffc086fd6a411fcdec7cb32f368eaf1a03cd4c2dd4cdc5cf10a949e1"
-    "8868d42f66b5c70de8bcd46b1592cde75d2fa0c882bebdf626a092271f08ec4201063ac8f3d53507c7e6f6"
+    "26a2682ba7adaf45fb2506240cbbab1e5107338cffc086fd6a411f1b8d6e5da7ea317b114d82afbaeb529b5c522e1b5b"
+    "db25d9c2c35c93c056ea7c649e3f582a46f082623e84f6af54bdeb32b89077471d29d4d38427c23b6a31b9"
 )
 START_BY_DELEGATE = (
     "07000000020101000000d43000052dbc2d01596a2625a65cd381a96a89be29e8804aa1ca691bcdbb3007e5273a000000"
     "002103a0af5d06f4a1be944b203994f7ba86a87834555ec1e02a854a7f10d57e068d102102929ca91adbb36086a573b0"
-    "26a2682ba7adaf45fb2506240cbbab1e5107338cffc086fd6a411fa45ffb847234ae2af7941d7e5ca9868e5fd02e7200"
-    "93a2262a5091063c2764f95c410910e575ffc5bb438f57d685f60c20c0e8863532785f3b2f8c0381020034"
+    "26a2682ba7adaf45fb2506240cbbab1e5107338cffc086fd6a4120f3193571b88fccfcb7887ca1f6779a370f467a126e"
+    "ec07780d7c97036c6dc52a2195e608d3a91490d517a5463665b109e3ba79be251fa7c53cb1a852eedca5aa"
 )
 DELEGATE_TX = (
     "07000000120100000000d43000052dbc2d01596a2625a65cd381a96a89be29e8804aa1ca691bcdbb3007e5273a000000"
     "002103a0af5d06f4a1be944b203994f7ba86a87834555ec1e02a854a7f10d57e068d10c086fd6a0201022102ff0861fd"
     "be700295c487fdc2ccc4b54085ef363eb59bbc9432be0a205580614221032fd4ae79f7a38ba3808697cc746afdbc3f69"
     "4a43233ee438c1d47e7a3e34e46502010000000000000000000000000000000000000000000000000000000000000000"
-    "0041206b75f521af3212bc0649d53df8364ffe5735431ca31b84abd99fcef292578e9f4d10d3255113593a8709dd12c9"
-    "0359c5e494c8e8377fc3c418216a288f78a654"
+    "0041203b1663390f3fa34889e96a45ea15702b21710eb00ddd5f6d3e3ecca050080a55204e6d6be5430ca0e32410275e"
+    "11ac190c2b4538f6df0d80a22ea13378ab59a5"
 )
 MULTISIG_KEYS_NEW = (
     "07000000130202000000d4300005856b62f55874e3c4512f8e843f2df017c0bbb8326ad9c34be9195c62942c6f010000"
     "002102929ca91adbb36086a573b026a2682ba7adaf45fb2506240cbbab1e5107338cff4752210360d25ed92df69fa481"
     "3e272dfd906484cc1e69f1de566dc4f2e66fe307178a492103f306d07414fe27879b1fb819ab3e4ed48c329694cdcca3"
     "f98e7719931d4b113452aec086fd6a0279b6864bc95a88eb3f91611d5ec1a31397ace59801c003e9ade49d5830f50e66"
-    "b35e1c1560d58d31ad954ce3069e4adc30f4a151d9f2ffe09e475bee4dc13520382527dbb08a721cec655a4dff98d8ea"
-    "7975af9109508a36300147775b912691033bfb696841cdadf4a68a6f03fb96c1c826be077b2c04fe7d3f426948cf6f6b"
-    "2401411f606c81145e5afc24f8ef47977a1e9517599092b9bb8619352d3c1d0c6cbbf4060ebc104405112b96c6152b09"
-    "db17b3bd7d067ba4eee1143ba5cb7e28c8f2e631"
+    "d0ff8ac5d299c1ea98072958a075019264f59849561a2d4f03351e2d5375c2863dbc78f863fb174412a249819d83fa80"
+    "e525638fa6154ecd84d51b9b39962ab4033bfb696841cdadf4a68a6f03fb96c1c826be077b2c04fe7d3f426948cf6f6b"
+    "2401411f2d9e8d16b83b892cda882c7cd9c19c3731008fe4413280874d4a1485fcc48611367a37dd065d99d9a8a3f7b5"
+    "e7353d2c60e56d713b0e20d1af0e33b8c055eecf"
 )
 MULTISIG_START = (
     "07000000020200000000d4300005856b62f55874e3c4512f8e843f2df017c0bbb8326ad9c34be9195c62942c6f010000"
     "002102929ca91adbb36086a573b026a2682ba7adaf45fb2506240cbbab1e5107338cff4752210360d25ed92df69fa481"
     "3e272dfd906484cc1e69f1de566dc4f2e66fe307178a492103f306d07414fe27879b1fb819ab3e4ed48c329694cdcca3"
-    "f98e7719931d4b113452aec086fd6a411fcfb8f3a7ca47f44db162da8a7f4c3dca0431f1dfdd0012ff62cdcea21a8eab"
-    "831a2f9ec87407218f0676069178cb049b960a886b092cd47fee82dd06e1bba07d"
+    "f98e7719931d4b113452aec086fd6a411f7179710786af40de0ae52631bcd899936edaddaa9c6ba728efed2103906c2c"
+    "a41f273bcc7206552379f43dd357089c76becde7818a04c5806d018ca17c57a2fe"
 )
 MULTISIG_DELEGATE_TX = (
     "07000000120200000000d4300005856b62f55874e3c4512f8e843f2df017c0bbb8326ad9c34be9195c62942c6f010000"
     "004752210360d25ed92df69fa4813e272dfd906484cc1e69f1de566dc4f2e66fe307178a492103f306d07414fe27879b"
     "1fb819ab3e4ed48c329694cdcca3f98e7719931d4b113452aec086fd6a0201022102ff0861fdbe700295c487fdc2ccc4"
     "b54085ef363eb59bbc9432be0a205580614221032fd4ae79f7a38ba3808697cc746afdbc3f694a43233ee438c1d47e7a"
-    "3e34e465020100000000000000000000000000000000000000000000000000000000000000000041201771c85e28ef81"
-    "f5cd2ad551e8c813e613c6cd374b228e1c233cac2c8d813cae7f0b75b170b575cb858d7921a3b99274f961617789dfef"
-    "cd2c84a7efffa0ca2e"
+    "3e34e46502010000000000000000000000000000000000000000000000000000000000000000004120dda8f83aab025b"
+    "b29b055f97039d8ddecf724cfc2e79b7e6bbfde9daea56424a1456bbe5732d921954f2b22ae4992be516932264e9535f"
+    "b17e64ca8067e8ee50"
 )
 
 
@@ -234,11 +238,11 @@ def test_the_key_set_hash_the_digests_and_the_fingerprints(link: NodeLink) -> No
         key_set.hex()
         == "9d1cfba213a3d136315203223d3e0052606f3639920e77439b2217dbddc49fce"
     )
-    assert identity_digest(LABEL_PROOF, key_set).hex() == (
-        "3890d89e6c6aac3ad587bd19defaff76cf09d3ae0ce479a4d9ee003b5293d285"
+    assert identity_digest(LABEL_PROOF, CHAIN, key_set).hex() == (
+        "f38d72944ed31d36975dfc38f6bf6a3664b8f9b824bd192eaef97b86730f880c"
     )
-    assert identity_digest(LABEL_VOUCH, key_set).hex() == (
-        "67c46c2645ae05e0074320844b40fe54aacd08fb991de4bebade8dce9e17edfb"
+    assert identity_digest(LABEL_VOUCH, CHAIN, key_set).hex() == (
+        "d5ed163326bf782df703f6f8997e39eaf6ccb99f8ac3bc4f84b02121681e35f0"
     )
     assert link.fingerprint() == "cbba c6ec b3b6 1c06 f87f fadf fcbf 9f17"
     assert (
@@ -251,14 +255,17 @@ def test_the_proof_and_the_vouch_are_the_identity_keys_and_the_node_keys(
 ) -> None:
     key_set = link.key_set_hash()
     assert (
-        sign_bare(identity_digest(LABEL_PROOF, key_set), secret(IDENTITY)).hex()
+        sign_bare(identity_digest(LABEL_PROOF, CHAIN, key_set), secret(IDENTITY)).hex()
         == PROOF
     )
-    assert sign_bare(identity_digest(LABEL_VOUCH, key_set), secret(NODE)).hex() == VOUCH
-    assert link.proof_verifies()
-    assert link.vouched_by(public(NODE))
-    assert not link.vouched_by(public(IDENTITY))
-    assert not NodeLink.parse(LINK.rsplit(" ", 1)[0]).vouched_by(public(NODE))
+    assert (
+        sign_bare(identity_digest(LABEL_VOUCH, CHAIN, key_set), secret(NODE)).hex()
+        == VOUCH
+    )
+    assert link.proof_verifies(CHAIN)
+    assert link.vouched_by(public(NODE), CHAIN)
+    assert not link.vouched_by(public(IDENTITY), CHAIN)
+    assert not NodeLink.parse(LINK.rsplit(" ", 1)[0]).vouched_by(public(NODE), CHAIN)
 
 
 def test_a_link_with_a_key_swapped_fails_its_proof(link: NodeLink) -> None:
@@ -269,19 +276,35 @@ def test_a_link_with_a_key_swapped_fails_its_proof(link: NodeLink) -> None:
         public(BIND_DELEGATE),
         link.node_key,
     )
-    assert not swapped.proof_verifies()
+    assert not swapped.proof_verifies(CHAIN)
     moved = NodeLink(
         MULTISIG_OUTPOINT, link.identity_key, link.proof, link.draw_key, link.node_key
     )
-    assert not moved.proof_verifies()
+    assert not moved.proof_verifies(CHAIN)
 
 
 def test_a_signature_with_s_in_the_upper_half_is_refused(link: NodeLink) -> None:
-    digest = identity_digest(LABEL_PROOF, link.key_set_hash())
+    digest = identity_digest(LABEL_PROOF, CHAIN, link.key_set_hash())
     r, s = link.proof[:32], int.from_bytes(link.proof[32:], "big")
     high = r + (SECP256K1_ORDER - s).to_bytes(32, "big")
     assert verify_bare(digest, link.proof, link.identity_key)
     assert not verify_bare(digest, high, link.identity_key)
+
+
+def test_a_link_and_a_transaction_of_one_chain_are_not_of_another(
+    link: NodeLink,
+) -> None:
+    other = bytes.fromhex(
+        "cee0d18d04f3af9e09d942226104b6e0901d8cf1d2695f71b5c28da860879901"
+    )
+    assert link.proof_verifies(CHAIN) and not link.proof_verifies(other)
+    assert link.vouched_by(public(NODE), CHAIN)
+    assert not link.vouched_by(public(NODE), other)
+    here = keys(link).sign(secret(COLLATERAL), CHAIN)
+    there = keys(link).sign(secret(COLLATERAL), other)
+    assert here[:-65] == there[:-65] and here[-65:] != there[-65:]
+    with pytest.raises(ValueError):
+        identity_digest(LABEL_PROOF, CHAIN[:31], link.key_set_hash())
 
 
 @pytest.mark.parametrize(
@@ -322,20 +345,20 @@ def test_a_keys_transaction_on_each_basis(link: NodeLink) -> None:
         (
             Basis.NEW,
             KEYS_NEW,
-            "f1708d521a4a44adbb3a7a6d58855eec16efb4faaf5a322379e1d52d5100f375",
+            "9f3f538babd989acc8aae4799550e3deb79eef93f3b06d446f885e50b63fbbb0",
         ),
         (
             Basis.VOUCHED,
             KEYS_VOUCHED,
-            "88fd29bbcfcd689f910b6e8c003078a7db9ba938ca2d64aaa6b95b10d7d14dd3",
+            "96d18a0d44fd371094c74155492f807e0e09045bbc5e779e0aea486239e163e9",
         ),
         (
             Basis.REPLACES,
             KEYS_REPLACES,
-            "c420aafdea9b34283c9f9169f95f2084bd4852b0d23b6f560a6cc8753875584e",
+            "23e4b97886229356560a01009ca13cf86be0dd6e01de6808181b16784e004a08",
         ),
     ):
-        signed = keys(link, basis).sign(secret(COLLATERAL))
+        signed = keys(link, basis).sign(secret(COLLATERAL), CHAIN)
         assert signed.hex() == expected
         assert txid(signed) == expected_txid
 
@@ -377,11 +400,11 @@ def test_a_delegates_signature_is_marked_by_one_bit_and_adds_no_field(
     link: NodeLink,
 ) -> None:
     by_delegate = keys(link, by_delegate=True)
-    signed = by_delegate.sign(secret(BIND_DELEGATE))
+    signed = by_delegate.sign(secret(BIND_DELEGATE), CHAIN)
     assert signed.hex() == KEYS_BY_DELEGATE
     assert (
         txid(signed)
-        == "b53343663d27ea823acdb38d7bf2160baf63fac7541c34a0dccae1ee1b060479"
+        == "5875934a8eb26040b3ddcefda5c9641a9ae5a5221e0a731ae4d3e7fcb8d78494"
     )
     owner, delegate = keys(link).unsigned(), by_delegate.unsigned()
     assert owner[5:9] == (0x0201).to_bytes(4, "little")
@@ -393,11 +416,11 @@ def test_a_keys_transaction_with_no_link_cancels_and_names_no_node_key(
     link: NodeLink,
 ) -> None:
     cancel = keys(None)
-    signed = cancel.sign(secret(COLLATERAL))
+    signed = cancel.sign(secret(COLLATERAL), CHAIN)
     assert signed.hex() == KEYS_CANCEL
     assert (
         txid(signed)
-        == "d2382ea8819540a226ce5a20a05930563ea9e6d3d0068d45b54ae6a1090e711d"
+        == "fceea15a2c50e61773129374ffadafe0489e23edc5b40b147c9bbb57548df8b4"
     )
     assert cancel.unsigned()[5:9] == (0x0001).to_bytes(4, "little")
     assert link.node_key not in cancel.unsigned()
@@ -415,17 +438,17 @@ def start(**how) -> StartV7:
 
 
 def test_a_start_carries_no_keys_whoever_signs_it(link: NodeLink) -> None:
-    by_owner = start().sign(secret(COLLATERAL))
+    by_owner = start().sign(secret(COLLATERAL), CHAIN)
     assert by_owner.hex() == START_BY_OWNER
     assert (
         txid(by_owner)
-        == "1d02c809fe45372066d4396befd4a597983eb996cac6cb0b65ff606904842b51"
+        == "0581537b3caab1d48c288eaf2ab5edb7a4e4c1a721126799d7e20223377e1525"
     )
-    by_delegate = start(by_delegate=True).sign(secret(START_DELEGATE))
+    by_delegate = start(by_delegate=True).sign(secret(START_DELEGATE), CHAIN)
     assert by_delegate.hex() == START_BY_DELEGATE
     assert (
         txid(by_delegate)
-        == "486e584b4a8e02e356dbb2b8f460f8ee7508c5db2b7766313aa6841413fbb5d7"
+        == "e227d11527fdd82fcc68ce721e8b2610aff582074934f549460bcd6bd38c9b5e"
     )
     owner, delegate = start().unsigned(), start(by_delegate=True).unsigned()
     assert owner[5:9] == (0x0001).to_bytes(4, "little")
@@ -455,10 +478,10 @@ def test_the_delegates_hash_and_the_delegate_transaction() -> None:
         chosen(),
         NO_DELEGATES,
         collateral_pubkey=public(COLLATERAL),
-    ).sign(secret(COLLATERAL))
+    ).sign(secret(COLLATERAL), CHAIN)
     assert tx.hex() == DELEGATE_TX
     assert (
-        txid(tx) == "ad1fd737825809140656685090856a1fed25290d91ff03b2396e5bd7f43d6845"
+        txid(tx) == "3f98ba62bd276a333aaab8bc7653d2929c8c80659c44feebf68432aee0b33e29"
     )
     with pytest.raises(ValidationError):
         DelegateTxV7(
@@ -467,7 +490,7 @@ def test_the_delegates_hash_and_the_delegate_transaction() -> None:
             SIG_TIME,
             chosen() * 3,
             collateral_pubkey=public(COLLATERAL),
-        ).sign(secret(COLLATERAL))
+        ).sign(secret(COLLATERAL), CHAIN)
 
 
 def test_a_multisig_collateral() -> None:
@@ -478,7 +501,7 @@ def test_a_multisig_collateral() -> None:
         public(DRAW),
         public(NODE),
     )
-    assert link.proof_verifies()
+    assert link.proof_verifies(CHAIN)
     bound = KeysV7(
         MULTISIG_OUTPOINT,
         SIGN_HEIGHT,
@@ -486,11 +509,11 @@ def test_a_multisig_collateral() -> None:
         redeem_script=REDEEM_SCRIPT,
         link=link,
         basis=Basis.NEW,
-    ).sign(secret("wallet-spec cosigner one"))
+    ).sign(secret("wallet-spec cosigner one"), CHAIN)
     assert bound.hex() == MULTISIG_KEYS_NEW
     assert (
         txid(bound)
-        == "dac875a4c5cdf2ce4efb6f10516eede071edca42e8dd2610b5267c61118de04c"
+        == "690b4277114e4670e37d1b25bd6a5ca15f35b1b0e34ed6cbb7c0cbd14691991e"
     )
     started = StartV7(
         MULTISIG_OUTPOINT,
@@ -498,11 +521,11 @@ def test_a_multisig_collateral() -> None:
         SIGN_HEIGHT,
         SIG_TIME,
         redeem_script=REDEEM_SCRIPT,
-    ).sign(secret("wallet-spec cosigner one"))
+    ).sign(secret("wallet-spec cosigner one"), CHAIN)
     assert started.hex() == MULTISIG_START
     assert (
         txid(started)
-        == "57c561f748222baa6dd63eabaa2092c3f5b3c7e12951ac267e2c27c2fe127d50"
+        == "820047f2fc823ada9a78c8308d3925c2691e2ad2d28a6b447766923d61e9c122"
     )
     delegate = DelegateTxV7(
         MULTISIG_OUTPOINT,
@@ -510,11 +533,11 @@ def test_a_multisig_collateral() -> None:
         SIG_TIME,
         chosen(),
         redeem_script=REDEEM_SCRIPT,
-    ).sign(secret("wallet-spec cosigner two"))
+    ).sign(secret("wallet-spec cosigner two"), CHAIN)
     assert delegate.hex() == MULTISIG_DELEGATE_TX
     assert (
         txid(delegate)
-        == "e3a410cc21a8151c75c7d40fe030fcf5ee4c26637c523bc2d0c98426caca311e"
+        == "673c203342df63e3a9c36f9d7e8a7ae7ff887fa09b1ca08a63be7de2a7b6eec9"
     )
 
 

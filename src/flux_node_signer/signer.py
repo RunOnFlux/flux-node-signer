@@ -163,7 +163,7 @@ async def view(
     return views
 
 
-def choose_basis(link: NodeLink, state: NodeState) -> Basis:
+def choose_basis(link: NodeLink, state: NodeState, chain_id: bytes) -> Basis:
     """The basis a keys transaction that sets the link's keys states. The chain
     refuses a false one.
 
@@ -173,9 +173,12 @@ def choose_basis(link: NodeLink, state: NodeState) -> Basis:
     machine taking the node over.
     """
     if state.identity_key is not None:
-        return Basis.VOUCHED if link.vouched_by(state.identity_key) else Basis.REPLACES
+        vouched = link.vouched_by(state.identity_key, chain_id)
+        return Basis.VOUCHED if vouched else Basis.REPLACES
     if state.listed:
-        vouched = state.node_key is not None and link.vouched_by(state.node_key)
+        vouched = state.node_key is not None and link.vouched_by(
+            state.node_key, chain_id
+        )
         return Basis.VOUCHED if vouched else Basis.REPLACES
     return Basis.NEW
 
@@ -202,11 +205,14 @@ async def bind(
     base = Signed(
         outpoint=str(link.outpoint), identity_fingerprint=link.fingerprint(), outcome=""
     )
-    if not link.proof_verifies():
-        return replace(base, outcome="refused: the link's proof does not verify")
     delegate_key = privkey_to_pubkey(delegate_privkey, compressed=True)
     state = await chain.node_state(link.outpoint)
     _answers_for_identity(state)
+    chain_id = await chain.chain_id()
+    if not link.proof_verifies(chain_id):
+        return replace(
+            base, outcome="refused: the link's proof does not verify on this chain"
+        )
     if state.permission_of(delegate_key) != Permission.BIND:
         return replace(
             base, outcome="refused: the key has no bind permission for this outpoint"
@@ -224,7 +230,7 @@ async def bind(
             " starts and confirms with them",
         )
 
-    basis = choose_basis(link, state)
+    basis = choose_basis(link, state, chain_id)
     base = replace(base, basis=basis.name.lower())
     if basis == Basis.REPLACES and not allow_replace:
         where = f" at {state.address}" if state.address else ""
@@ -245,7 +251,7 @@ async def bind(
         link=link,
         basis=basis,
         by_delegate=True,
-    ).sign(delegate_privkey)
+    ).sign(delegate_privkey, chain_id)
     return await _built(chain, base, sign_height, transaction, txid(transaction), send)
 
 
@@ -338,6 +344,7 @@ async def start(
             legacy.get_hash_hex(),
             send,
         )
+    chain_id = await chain.chain_id()
     if state.identity_key is not None:
         if state.draw_key is None or state.identity_proof is None:
             return replace(
@@ -345,6 +352,7 @@ async def start(
             )
         digest = identity_digest(
             LABEL_PROOF,
+            chain_id,
             key_set_hash(outpoint, state.identity_key, state.draw_key, node_key),
         )
         if not verify_bare(digest, state.identity_proof, state.identity_key):
@@ -361,5 +369,5 @@ async def start(
         collateral_pubkey=collateral.pubkey,
         redeem_script=collateral.redeem_script,
         by_delegate=True,
-    ).sign(delegate_privkey)
+    ).sign(delegate_privkey, chain_id)
     return await _built(chain, base, sign_height, transaction, txid(transaction), send)

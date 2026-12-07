@@ -14,7 +14,7 @@ from flux_node_signer.rpc_client import FluxRPCClient
 from flux_node_signer.signer import Collateral, bind, start, view
 from flux_node_signer.transaction import FluxnodeStartTransaction
 
-from .test_signer import BINDER, COLLATERAL, NOW, STARTER, link, public
+from .test_signer import BINDER, CHAIN, COLLATERAL, NOW, STARTER, link, public
 
 OUTPOINT = Outpoint(hashlib.sha256(b"signer outpoint").hexdigest(), 3)
 ROW = {"txhash": OUTPOINT.txid, "outidx": str(OUTPOINT.n), "ip": "25.209.0.10:16127"}
@@ -64,6 +64,7 @@ class Daemon:
             info: dict = {"blocks": 450}
             if self.identity_calls:
                 info["identity_enforcement"] = {"enforcement_height": 0}
+                info["chain_id"] = CHAIN.hex()
             return info
         raise AssertionError(call)
 
