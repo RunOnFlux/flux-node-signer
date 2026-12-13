@@ -2,6 +2,7 @@
 table, with the node identity calls and without them."""
 
 import hashlib
+from collections.abc import Callable
 from typing import cast
 
 import pytest
@@ -47,15 +48,35 @@ class Daemon:
         self.keys_state = keys_state or {}
         self.sent: list[str] = []
         self.asked: list[str] = []
+        # A block that lands as this call is answered: the call is answered from
+        # before it, every later one from after it, where `lands` has changed this
+        # daemon.
+        self.block_at: str | None = None
+        self.lands: Callable[[Daemon], None] | None = None
+        self.tip = 450
+        self.in_force = True
 
     def answer(self, call: str) -> object:
+        try:
+            return self._answer(call)
+        finally:
+            if call == self.block_at and self.lands is not None:
+                lands, self.lands = self.lands, None
+                self.tip += 1
+                lands(self)
+
+    def _answer(self, call: str) -> object:
         self.asked.append(call)
+        if call == "getbestblockhash":
+            return hashlib.sha256(str(self.tip).encode()).hexdigest()
         if call in ("getidentitykey", "listfluxnodedelegates", "getidentitystate"):
             if not self.identity_calls:
                 raise NotOffered(call)
             if call == "getidentitystate":
                 return self.keys_state
-            return IDENTITY if call == "getidentitykey" else DELEGATES
+            if call == "getidentitykey":
+                return IDENTITY if self.in_force else {}
+            return DELEGATES
         if call in ("listfluxnodes", "viewdeterministicfluxnodelist"):
             return [ROW] if self.listed else []
         if call == "getblockcount":
@@ -118,6 +139,35 @@ async def test_either_transport_reads_one_state_where_the_calls_are_offered() ->
         assert state.permission_of(public("signer start delegate")) == Permission.START
         assert await chain.height() == 450
         assert not await chain.identity_enforced()
+
+
+async def test_a_state_is_of_one_block_where_a_block_lands_between_its_calls() -> None:
+    """The node's confirm brings its pending pair into force in a block that lands
+    after getidentitykey is answered and before getidentitystate is: the key was not
+    yet in force for the one and is no longer pending for the other."""
+    pending = {"identity_pending_pubkey": IDENTITY["identity_pubkey"]}
+
+    def confirm_lands(daemon: Daemon) -> None:
+        daemon.in_force, daemon.keys_state = True, {}
+
+    for transport in (0, 1):
+        daemon = Daemon(identity_calls=True, listed=True, keys_state=pending)
+        daemon.in_force = False
+        daemon.block_at, daemon.lands = "getidentitykey", confirm_lands
+        state = await chains(daemon)[transport].node_state(OUTPOINT)
+        assert state.identity_key == public("a identity")
+        assert state.pending_identity_key is None
+
+
+async def test_a_chain_that_moves_at_every_read_is_said_to() -> None:
+    def again(daemon: Daemon) -> None:
+        daemon.lands = again
+
+    for transport in (0, 1):
+        daemon = Daemon(identity_calls=True, listed=True)
+        daemon.block_at, daemon.lands = "getidentitykey", again
+        with pytest.raises(ValidationError, match="a block came"):
+            await chains(daemon)[transport].node_state(OUTPOINT)
 
 
 async def test_a_chain_without_the_calls_says_it_does_not_know() -> None:

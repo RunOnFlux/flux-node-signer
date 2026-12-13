@@ -7,6 +7,7 @@ that names a set the outpoint does not have.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -165,6 +166,29 @@ async def _or_not_offered(call: Any) -> dict[str, Any] | None:
         return None
 
 
+# How many times a state is read before the chain is said to be moving at every read.
+_STATE_READS = 4
+
+
+async def _of_one_block(
+    tip: Callable[[], Awaitable[Any]], read: Callable[[], Awaitable[NodeState]]
+) -> NodeState:
+    """A node's state as `read` puts it together from several calls, taken again while
+    the chain's tip is another after the calls than before them: a block that lands
+    between two of them leaves an answer that is no one block's."""
+    before = await tip()
+    for _ in range(_STATE_READS):
+        state = await read()
+        after = await tip()
+        if after == before:
+            return state
+        before = after
+    raise ValidationError(
+        f"a block came between the calls at each of {_STATE_READS} reads of a node's"
+        " state: the chain reached is not at rest"
+    )
+
+
 class RpcChain:
     """A fluxd reached over its JSON-RPC."""
 
@@ -175,6 +199,12 @@ class RpcChain:
         return int(await self.rpc.call("getblockcount"))
 
     async def node_state(self, outpoint: Outpoint) -> NodeState:
+        return await _of_one_block(
+            lambda: self.rpc.call("getbestblockhash"),
+            lambda: self._node_state(outpoint),
+        )
+
+    async def _node_state(self, outpoint: Outpoint) -> NodeState:
         rows = await self.rpc.call("listfluxnodes", outpoint.txid)
         identity = await _or_not_offered(
             self.rpc.call("getidentitykey", outpoint.txid, outpoint.n)
@@ -211,6 +241,12 @@ class ApiChain:
         return int(await self.api.daemon("getblockcount"))
 
     async def node_state(self, outpoint: Outpoint) -> NodeState:
+        return await _of_one_block(
+            lambda: self.api.daemon("getbestblockhash"),
+            lambda: self._node_state(outpoint),
+        )
+
+    async def _node_state(self, outpoint: Outpoint) -> NodeState:
         rows = await self.api.list_fluxnodes(outpoint.txid)
         identity = await _or_not_offered(
             self.api.daemon("getidentitykey", outpoint.txid, outpoint.n)
